@@ -39,18 +39,25 @@ def offenders(folder: str, forbidden_relative=(), allowed_absolute=None) -> list
 
 
 def test_the_domain_depends_only_on_the_standard_library_and_data_libraries_and_never_on_services():
-    assert offenders("domain", forbidden_relative=("services",), allowed_absolute=THIRD_PARTY_ALLOWED) == []
+    assert offenders("domain", forbidden_relative=("services", "persistence"), allowed_absolute=THIRD_PARTY_ALLOWED) == []
 
 
 def test_services_use_the_domain_and_the_same_libraries_only():
-    assert offenders("services", allowed_absolute=THIRD_PARTY_ALLOWED) == []
+    assert offenders("services", forbidden_relative=("persistence",), allowed_absolute=THIRD_PARTY_ALLOWED) == []
 
 
 def test_the_synthetic_data_generator_is_standalone():
     assert offenders("synthetic", forbidden_relative=("services", "domain"), allowed_absolute=THIRD_PARTY_ALLOWED) == []
 
 
-@pytest.mark.parametrize("module", ["sqlite3", "psycopg", "streamlit", "fastapi", "openai", "requests", "httpx", "fitz", "pymupdf"])
-def test_no_backend_code_imports_a_database_web_ai_or_network_library(module):
+@pytest.mark.parametrize("module", ["sqlite3", "streamlit", "fastapi", "openai", "requests", "httpx", "fitz", "pymupdf"])
+def test_no_backend_code_imports_a_web_ai_or_network_library_or_sqlite(module):
     users = [str(p.relative_to(APP)) for p in APP.rglob("*.py") if any(m == module for m, _, _ in imports(p))]
+    assert users == []
+
+
+@pytest.mark.parametrize("module", ["psycopg", "sqlalchemy", "alembic"])
+def test_only_the_persistence_package_may_import_a_database_driver_or_migration_tool(module):
+    users = [str(p.relative_to(APP)) for p in APP.rglob("*.py")
+             if "persistence" not in p.relative_to(APP).parts and any(m == module for m, _, _ in imports(p))]
     assert users == []

@@ -9,10 +9,11 @@ dependencies = [
   "numpy>=1.26,<3",
   "tzdata>=2024.1",     # time zone data on Windows and slim containers
   "pypdf>=4,<8",        # PDF text extraction (BSD-3-Clause); replaces AGPL PyMuPDF, see ADR 0005
+  "psycopg[binary]>=3.2",   # PostgreSQL driver (LGPL-3.0: used unmodified, which the licence allows)
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10"]
+dev = ["pytest>=8,<10", "alembic>=1.13,<2", "sqlalchemy>=2,<3"]    # migrations run as a deploy step, not inside the API
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

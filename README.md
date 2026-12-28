@@ -6,14 +6,15 @@ Cloud-hosted, multi-tenant inventory intelligence for independent grocery and co
 
 ## Status
 
-Phase 0 mostly done; **Phase 1 complete** (the V2 logic is rebuilt, audited and tested in `backend/`; see `docs/PHASE1_EXIT.md`). No API or UI yet.
+Phase 0 mostly done; **Phase 1 complete**; Phase 2 started (tenant-isolated PostgreSQL schema done, see `docs/PHASE2_STATUS.md`) (the V2 logic is rebuilt, audited and tested in `backend/`; see `docs/PHASE1_EXIT.md`). No API or UI yet.
 
 | Path | What it is |
 |---|---|
 | `V3_BUILD_PLAN.md` | Gap analysis (V2 vs V3) and the step-wise build plan |
 | `docs/adr/` | Architecture decision records |
-| `docs/PHASE0_STATUS.md`, `docs/PHASE1_STATUS.md`, `docs/PHASE1_EXIT.md` | Phase progress and the Phase 1 exit report |
-| `backend/` | V3 backend: pure domain rules, repository ports and the `Store` service (no API or database yet) |
+| `docs/PHASE0_STATUS.md`, `docs/PHASE1_STATUS.md`, `docs/PHASE1_EXIT.md`, `docs/PHASE2_STATUS.md` | Phase progress and the Phase 1 exit report |
+| `infra/` | Local development infrastructure (PostgreSQL via Docker Compose) |
+| `backend/` | V3 backend: pure domain rules, repository ports, the `Store` service, and the tenant-isolated PostgreSQL schema (`migrations/`, `app/persistence/`). No API yet |
 | `spikes/vercel-fastapi/` | Vercel feasibility spike and findings |
 | `legacy_v2/` | Unmodified copy of the StockPilot V2 prototype (Streamlit + SQLite). Source of the business logic to extract; kept runnable as an internal test tool |
 | `.github/workflows/` | CI |

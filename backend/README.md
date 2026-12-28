@@ -35,6 +35,7 @@ Later steps changed, on purpose and each with its own tests: no server-local `da
 - `app/domain/invoice_text.py`, `app/domain/barcodes.py` (step 1.10, ADR 0005): invoice CSV and text-PDF reading with `pypdf` (BSD; replaces AGPL PyMuPDF) and safety limits, parsed lines never claim a received quantity; barcode cleaning, GTIN check digits and product lookup (decoding itself happens in the browser). `tests/test_licenses.py` fails the build on any AGPL/GPL dependency.
 - `app/domain/{catalog,purchase_orders,dispositions,quarantine,invoices,pricing,markdowns,onboarding,documents}.py` (step 1.8): the rest of V2's store rules as pure code. `app/synthetic/` is V2's demo-data generator, ported (identical output, neutral names).
 - `app/services/` (ADR 0006): repository interfaces (`ports.py`), in-memory implementations, and the `Store` service that runs a whole store through them (`Store.onboard(...)`, `store.import_daily_sales(...)`, `store.post_invoice(...)`, `store.analyze()`). Phase 2's PostgreSQL repositories must pass `tests/test_contracts.py`.
+- `migrations/` and `app/persistence/` (Phase 2, ADR 0007): the PostgreSQL schema (Alembic, plain SQL run as the owner role), per-transaction tenant context, role provisioning. The only place a database driver may be imported. Database tests live in `tests/db/` and need a PostgreSQL server (`TEST_DB_ADMIN_URL`, or an embedded one; see `docs/PHASE2_STATUS.md`).
 
 ## Tests
 
