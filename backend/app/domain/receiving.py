@@ -19,9 +19,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
-from typing import Iterable, Mapping
+from typing import Collection, Iterable, Mapping
 
 from .ledger import Ledger, LedgerError
+from .lots import Lot, LotBook
 
 ERROR, NEEDS_ACK, WARNING, INFO = "error", "needs_ack", "warning", "info"
 OPEN_STATUSES = ("Placed", "Partially received")
@@ -117,8 +118,13 @@ class Reconciliation:
 
 
 def reconcile(invoice: Invoice, po: PurchaseOrder | None, tolerances: Tolerances = Tolerances(), *,
-              known_costs: Mapping[str, Decimal] | None = None, close_short: bool = False) -> Reconciliation:
-    """Compare an invoice (billed and received quantities) with the purchase order it fulfils."""
+              known_costs: Mapping[str, Decimal] | None = None, close_short: bool = False,
+              dated_skus: Collection[str] = ()) -> Reconciliation:
+    """Compare an invoice (billed and received quantities) with the purchase order it fulfils.
+
+    `dated_skus` are the SKUs whose category tracks best-before dates: a received line for one of
+    them needs a date that is not before the invoice date (V2 parity, now an explicit finding).
+    """
     findings: list[Finding] = []
 
     def add(code, severity, sku, message, **kw):
@@ -145,6 +151,14 @@ def reconcile(invoice: Invoice, po: PurchaseOrder | None, tolerances: Tolerances
         if line.unit_cost <= 0:
             add("BAD_COST", ERROR, line.sku, f"{line.sku}: unit cost must be greater than zero", line_id=line.line_id)
             continue
+        if line.sku in dated_skus and line.qty_received > 0:
+            if line.best_before is None:
+                add("MISSING_BEST_BEFORE", ERROR, line.sku, f"{line.sku}: enter a best-before date for short-life stock",
+                    line_id=line.line_id)
+            elif line.best_before < invoice.invoice_date:
+                add("BEST_BEFORE_BEFORE_RECEIPT", ERROR, line.sku,
+                    f"{line.sku}: best-before {line.best_before} predates receipt {invoice.invoice_date}; hold for review",
+                    line_id=line.line_id)
         acc = per_sku.setdefault(line.sku, {"billed": Decimal(0), "received": Decimal(0), "lines": 0, "value": Decimal(0)})
         acc["billed"] += line.qty_billed
         acc["received"] += line.qty_received
@@ -228,24 +242,39 @@ class PostResult:
 
 def post_invoice(ledger: Ledger, invoice: Invoice, po: PurchaseOrder | None, *,
                  acknowledged: Iterable[tuple[str, str | None]] = (), tolerances: Tolerances = Tolerances(),
-                 known_costs: Mapping[str, Decimal] | None = None, close_short: bool = False) -> PostResult:
+                 known_costs: Mapping[str, Decimal] | None = None, close_short: bool = False,
+                 dated_skus: Collection[str] = (), lots: LotBook | None = None) -> PostResult:
     """Receive the confirmed quantities into stock, all lines or none.
 
     Nothing is posted while an error or an unacknowledged `needs_ack` finding remains. Billed
     quantities never change stock; only `qty_received` does.
     """
-    report = reconcile(invoice, po, tolerances, known_costs=known_costs, close_short=close_short)
+    if dated_skus and lots is None:
+        raise ValueError("a LotBook is required when some SKUs track best-before dates")
+    report = reconcile(invoice, po, tolerances, known_costs=known_costs, close_short=close_short,
+                       dated_skus=dated_skus)
     blockers = report.blockers(acknowledged)
     if blockers:
         return PostResult(False, report, blockers)
+    received_lines = [l for l in invoice.lines if l.qty_received > 0]
+    duplicates = [f"{l.sku} on {invoice.invoice_date}: stock was already received through the daily receipts file. "
+                  "Resolve the duplicate before posting this invoice."
+                  for l in received_lines
+                  if ledger.live_entries(l.sku, invoice.invoice_date, source_type="receipt_import")]
+    if duplicates:
+        return PostResult(False, report, (), (), None, tuple(duplicates))
     specs = [dict(sku=l.sku, on=invoice.invoice_date, kind="receipt", units=l.qty_received, source_type="invoice",
                   unit_cost=l.unit_cost, batch_id=invoice.invoice_id, source_ref=l.line_id,
                   note=f"Invoice {invoice.invoice_no}, billed {l.qty_billed}")
-             for l in invoice.lines if l.qty_received > 0]
+             for l in received_lines]
     try:
         entries = ledger.post_many(specs) if specs else []
     except LedgerError as exc:
         return PostResult(False, report, (), (), None, (str(exc),))
+    for line, entry in zip(received_lines, entries):          # every dated receipt gets its lot
+        if line.sku in dated_skus:
+            lots.add(Lot(f"LOT-{line.line_id}", line.sku, invoice.invoice_date, line.best_before, line.qty_received,
+                         line.unit_cost, "invoice", line.line_id, entry.entry_id))
     po_after = None
     if po is not None:
         received = {}

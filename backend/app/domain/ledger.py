@@ -107,6 +107,17 @@ class Ledger:
                 if e.scope_key == scope_key and e.reverses is None and e.entry_id not in reversed_ids]
         return max(live, key=lambda e: e.revision) if live else None
 
+    def live_entries(self, sku: str, on: date, *, source_type: str | None = None) -> list[Entry]:
+        """Entries for a SKU and business day that are neither reversals nor reversed."""
+        reversed_ids = self.reversed_ids()
+        return [e for e in self._entries
+                if e.sku == sku and e.occurred_on == on and e.reverses is None and e.entry_id not in reversed_ids
+                and (source_type is None or e.source_type == source_type)]
+
+    def scope_entries(self, scope_key: str) -> list[Entry]:
+        """Every original (non-reversal) entry ever posted for a scope, oldest first."""
+        return [e for e in self._entries if e.scope_key == scope_key and e.reverses is None]
+
     def current_seq(self) -> int:
         return self._seq
 
