@@ -32,6 +32,7 @@ Later steps changed, on purpose and each with its own tests: no server-local `da
 
 - `app/domain/store_clock.py` (audit fix #5, ADR 0004): the store's own clock. Explicit IANA time zone, timezone-aware instants only, business date with optional rollover, `engine.analyze_now(store, clock)`. No domain code may read the server clock; a test scans for it.
 - `app/domain/currency.py`, `app/domain/store_settings.py`, `app/domain/legacy_names.py` (decisions D3, D9): currency is explicit store configuration and never part of a column name; `legacy_names.py` is the only place `*_cad` names may appear (a test enforces it) and maps V2 data and CSV headers during migration.
+- `app/domain/invoice_text.py`, `app/domain/barcodes.py` (step 1.10, ADR 0005): invoice CSV and text-PDF reading with `pypdf` (BSD; replaces AGPL PyMuPDF) and safety limits, parsed lines never claim a received quantity; barcode cleaning, GTIN check digits and product lookup (decoding itself happens in the browser). `tests/test_licenses.py` fails the build on any AGPL/GPL dependency.
 
 ## Tests
 
