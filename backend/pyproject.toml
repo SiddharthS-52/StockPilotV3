@@ -4,6 +4,7 @@ version = "0.1.0"
 description = "StockPilot V3 backend: pure business logic (domain) now; API and services in later phases"
 requires-python = ">=3.12"
 dependencies = [
+  "reportlab>=4,<5",    # purchase-order and label PDFs (BSD)
   "pandas>=2.1,<3",
   "numpy>=1.26,<3",
   "tzdata>=2024.1",     # time zone data on Windows and slim containers
@@ -11,7 +12,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "reportlab>=4,<5"]    # reportlab only builds PDF test fixtures here
+dev = ["pytest>=8,<10"]
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

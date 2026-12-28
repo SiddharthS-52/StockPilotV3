@@ -52,6 +52,7 @@ class Entry:
     affects_stock: bool = True
     note: str = ""
     source_ref: str | None = None  # invoice line, count id, ...
+    lot_id: str | None = None      # the lot a disposal is known to come from (step 1.8)
 
 
 @dataclass(frozen=True)
@@ -130,23 +131,27 @@ class Ledger:
         return entry
 
     def post(self, sku: str, on: date, kind: str, units, *, source_type: str, unit_price=None,
-             unit_cost=None, batch_id: str | None = None, note: str = "", source_ref: str | None = None) -> Entry:
+             unit_cost=None, batch_id: str | None = None, note: str = "", source_ref: str | None = None,
+             lot_id: str | None = None) -> Entry:
         """Append one stock-affecting entry (invoice line, disposition, manual adjustment...)."""
         return self.post_many([dict(sku=sku, on=on, kind=kind, units=units, source_type=source_type,
                                     unit_price=unit_price, unit_cost=unit_cost, batch_id=batch_id, note=note,
-                                    source_ref=source_ref)])[0]
+                                    source_ref=source_ref, lot_id=lot_id)])[0]
 
     def post_many(self, specs: list[dict]) -> list[Entry]:
         """Append several stock entries as ONE atomic unit: all are written or none are.
 
         Each spec: sku, on, kind, units, source_type and optionally unit_price, unit_cost,
-        batch_id, note, source_ref. The non-negative-stock rule is checked on the combined result.
+        batch_id, note, source_ref, lot_id. The non-negative-stock rule is checked on the combined result.
+        A (source_type, source_ref) pair can be posted only once while its entry is live, so the same
+        invoice line or document can never be received twice; reversing the entry frees the pair.
         """
         seq0, id0 = self._seq, self._next_id
         try:
+            self._check_sources_unused(specs)
             entries = [self._entry_for(sp["sku"], sp["on"], sp["kind"], sp["units"], sp["source_type"],
                                        sp.get("unit_price"), sp.get("unit_cost"), sp.get("batch_id"), None, 1,
-                                       sp.get("note", ""), sp.get("source_ref")) for sp in specs]
+                                       sp.get("note", ""), sp.get("source_ref"), sp.get("lot_id")) for sp in specs]
             return self._append_all(entries)
         except LedgerError:
             self._seq, self._next_id = seq0, id0
@@ -154,12 +159,30 @@ class Ledger:
 
     def post_history(self, sku: str, on: date, kind: str, units, *, unit_price=None, unit_cost=None) -> Entry:
         """Pre-opening movements kept for demand analysis only; they never change stock."""
-        if sku not in self._opening or on > self._opening[sku]:
-            raise LedgerError("history must be dated on or before the opening balance")
-        delta = self._signed(kind, units)
-        entry = self._new(sku=sku, occurred_on=on, kind=kind, delta=delta, source_type="history_import",
-                          unit_price=_opt(unit_price), unit_cost=_opt(unit_cost), affects_stock=False)
-        return self._append_all([entry])[0]
+        return self.post_history_many([dict(sku=sku, on=on, kind=kind, units=units, unit_price=unit_price,
+                                            unit_cost=unit_cost)])[0]
+
+    def post_history_many(self, specs: list[dict]) -> list[Entry]:
+        """Bulk form of `post_history`: all or nothing, one pass."""
+        seq0, id0 = self._seq, self._next_id
+        try:
+            for sp in specs:
+                if sp["sku"] not in self._opening or sp["on"] > self._opening[sp["sku"]]:
+                    raise LedgerError("history must be dated on or before the opening balance")
+            entries = [self._new(sku=sp["sku"], occurred_on=sp["on"], kind=sp["kind"],
+                                 delta=self._signed(sp["kind"], sp["units"]), source_type="history_import",
+                                 unit_price=_opt(sp.get("unit_price")), unit_cost=_opt(sp.get("unit_cost")),
+                                 affects_stock=False) for sp in specs]
+            return self._append_all(entries) if entries else []
+        except LedgerError:
+            self._seq, self._next_id = seq0, id0
+            raise
+
+    def lot_links(self) -> list[tuple[int, str, Decimal]]:
+        """(entry id, lot id, units) for live disposals that are known to come from a specific lot."""
+        reversed_ids = self.reversed_ids()
+        return [(e.entry_id, e.lot_id, abs(e.delta)) for e in self._entries
+                if e.lot_id and e.reverses is None and e.entry_id not in reversed_ids]
 
     def reverse(self, entry_id: int, *, reason: str) -> Entry:
         original = next((e for e in self._entries if e.entry_id == entry_id), None)
@@ -288,11 +311,25 @@ class Ledger:
         base.update(fields)
         return Entry(**base)
 
+    def _check_sources_unused(self, specs: list[dict]) -> None:
+        wanted = [(sp["source_type"], sp["source_ref"]) for sp in specs if sp.get("source_ref") is not None]
+        if not wanted:
+            return
+        if len(set(wanted)) != len(wanted):
+            raise LedgerError("the same source reference appears twice in one posting")
+        reversed_ids = self.reversed_ids()
+        live = {(e.source_type, e.source_ref) for e in self._entries
+                if e.source_ref is not None and e.reverses is None and e.entry_id not in reversed_ids}
+        clash = [w for w in wanted if w in live]
+        if clash:
+            raise LedgerError(f"{clash[0][0]} {clash[0][1]} was already posted")
+
     def _entry_for(self, sku, on, kind, units, source_type, unit_price, unit_cost, batch_id, scope, revision, note,
-                   source_ref=None):
+                   source_ref=None, lot_id=None):
         return self._new(sku=sku, occurred_on=on, kind=kind, delta=self._signed(kind, units),
                          source_type=source_type, unit_price=_opt(unit_price), unit_cost=_opt(unit_cost),
-                         batch_id=batch_id, scope_key=scope, revision=revision, note=note, source_ref=source_ref)
+                         batch_id=batch_id, scope_key=scope, revision=revision, note=note, source_ref=source_ref,
+                         lot_id=lot_id)
 
     def _append_all(self, entries: list[Entry], opening_override: dict[str, date] | None = None) -> list[Entry]:
         # _new() already advanced the sequence; roll it back if validation fails
@@ -313,14 +350,21 @@ class Ledger:
                     raise LedgerError(f"{e.sku} has no opening balance")
                 if e.occurred_on < opening[e.sku]:
                     raise LedgerError(f"{e.sku}: stock entries must be dated on or after the opening balance")
-        for sku in {e.sku for e in entries}:
-            running = Decimal("0.000")
-            by_day: dict[date, Decimal] = {}
-            for e in trial:
-                if e.sku == sku and e.affects_stock:
+                if e.occurred_on == opening[e.sku] and e.kind != "adjustment":
+                    # the opening balance already includes that day's movements; only a count may correct it
+                    raise LedgerError(f"{e.sku}: {e.kind} entries must be dated after the opening balance day "
+                                      f"{opening[e.sku]} (use a count to correct the opening day)")
+        touched = {e.sku for e in entries if e.affects_stock}          # history-only posts need no stock check
+        totals: dict[str, dict[date, Decimal]] = {}
+        if touched:
+            for e in trial:                                              # one pass over the ledger
+                if e.affects_stock and e.sku in touched:
+                    by_day = totals.setdefault(e.sku, {})
                     by_day[e.occurred_on] = by_day.get(e.occurred_on, Decimal("0")) + e.delta
-            for day in sorted(by_day):
-                running += by_day[day]
+        for sku in sorted(totals):
+            running = Decimal("0.000")
+            for day in sorted(totals[sku]):
+                running += totals[sku][day]
                 if running < 0:
                     raise LedgerError(f"{sku} would have negative stock on {day} ({running}). Nothing was saved.")
         self._entries = trial

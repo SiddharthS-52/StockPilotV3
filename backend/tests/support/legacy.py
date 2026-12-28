@@ -6,7 +6,7 @@ from pathlib import Path
 
 LEGACY_ROOT = Path(__file__).resolve().parents[3] / "legacy_v2"
 if str(LEGACY_ROOT) not in sys.path:
-    sys.path.insert(0, str(LEGACY_ROOT))
+    sys.path.append(str(LEGACY_ROOT))      # appended, never first: legacy_v2/app.py must not shadow our `app` package
 
 from stockpilot import logic as legacy_logic      # noqa: E402,F401
 from stockpilot import store as legacy_store      # noqa: E402,F401

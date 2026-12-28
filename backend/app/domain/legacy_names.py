@@ -25,7 +25,8 @@ LEGACY_TO_NEUTRAL: dict[str, str] = {
 }
 
 # CSV headers: the neutral name is preferred, the V2 name is still accepted on import.
-HEADER_ALIASES: dict[str, str] = {"unit_price": "unit_price_cad", "unit_cost": "unit_cost_cad"}
+HEADER_ALIASES: dict[str, str] = {"unit_price": "unit_price_cad", "unit_cost": "unit_cost_cad",
+                                   "minimum_order": "minimum_order_cad", "last_case_cost": "last_case_cost_cad"}
 
 
 def pick(row: Mapping, neutral: str):

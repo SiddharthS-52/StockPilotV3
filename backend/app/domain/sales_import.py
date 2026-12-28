@@ -26,6 +26,7 @@ from typing import Iterable, Mapping
 
 from .ledger import Ledger, LedgerError
 from .legacy_names import pick
+from .quarantine import UNKNOWN_SALE, Quarantine
 
 LISTED_ONLY = "listed_only"
 FULL_STORE_DECLARED = "full_store_declared"
@@ -210,12 +211,12 @@ class DailySalesImporter:
     or nothing does.
     """
 
-    def __init__(self, ledger: Ledger, catalog: Iterable[str], opening_date: date):
+    def __init__(self, ledger: Ledger, catalog: Iterable[str], opening_date: date, quarantine: Quarantine | None = None):
         self.ledger = ledger
         self.catalog = frozenset(catalog)
         self.opening_date = opening_date
         self._complete: set[date] = set()
-        self._quarantine: dict[tuple[date, str], UnknownSale] = {}
+        self.quarantine = quarantine if quarantine is not None else Quarantine()
 
     @property
     def complete_days(self) -> frozenset[date]:
@@ -227,7 +228,8 @@ class DailySalesImporter:
 
     @property
     def quarantined(self) -> tuple[UnknownSale, ...]:
-        return tuple(self._quarantine.values())
+        return tuple(UnknownSale(i.source_ref, i.day, i.reported_qty, i.unit_price)
+                     for i in self.quarantine.open_items(UNKNOWN_SALE))
 
     def post_file(self, batch_id: str, raw_rows: Iterable[Mapping], *, store_today: date,
                   mode: str = LISTED_ONLY) -> ImportResult:
@@ -242,5 +244,5 @@ class DailySalesImporter:
             return ImportResult(False, (str(exc),), report.warnings, report)
         self._complete |= set(report.complete_days)
         for item in report.unknown:
-            self._quarantine[(item.day, item.sku)] = item
+            self.quarantine.add_unknown_sale(item.day, item.sku, item.units, item.unit_price)
         return ImportResult(True, (), report.warnings, report, summary, len(report.unknown))
