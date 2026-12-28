@@ -1,0 +1,51 @@
+sku,item_name,category,barcode,unit,unit_price_cad,unit_cost_cad,price_sensitive,tax_class
+NUT-001,Almonds 200 g,Dry Fruits & Nuts,6300000000001,each,7.99,4.25,0,Review GST/HST
+NUT-002,Cashews 200 g,Dry Fruits & Nuts,6300000000002,each,9.49,5.45,0,Review GST/HST
+NUT-003,Pistachios 200 g,Dry Fruits & Nuts,6300000000003,each,10.49,6.94,0,Review GST/HST
+NUT-004,Peanuts 500 g,Dry Fruits & Nuts,6300000000004,each,4.79,2.4,0,Review GST/HST
+NUT-005,Dates 400 g,Dry Fruits & Nuts,6300000000005,each,6.79,3.4,0,Review GST/HST
+RIC-001,Basmati Rice 2 kg,Rice & Grains,6300000000006,each,12.99,8.6,1,Basic grocery
+RIC-002,Jasmine Rice 2 kg,Rice & Grains,6300000000007,each,11.99,7.7,1,Basic grocery
+RIC-003,Oats 1 kg,Rice & Grains,6300000000008,each,5.99,3.5,1,Basic grocery
+RIC-004,All-Purpose Flour 2.5 kg,Rice & Grains,6300000000009,each,7.49,4.7,1,Basic grocery
+RIC-005,Brown Rice 1 kg,Rice & Grains,6300000000010,each,6.49,3.85,0,Basic grocery
+SNK-001,Potato Chips 200 g,Snacks & Beverages,6300000000011,each,4.49,2.3,0,Review GST/HST
+SNK-002,Chocolate Cookies 300 g,Snacks & Beverages,6300000000012,each,4.99,2.38,0,Review GST/HST
+SNK-003,Cola 2 L,Snacks & Beverages,6300000000013,each,3.79,1.92,0,Review GST/HST
+SNK-004,Sparkling Water 1 L,Snacks & Beverages,6300000000014,each,2.79,1.35,0,Review GST/HST
+SNK-005,Ground Coffee 340 g,Snacks & Beverages,6300000000015,each,11.99,7.4,0,Review GST/HST
+CAN-001,Canned Tomatoes 796 mL,Canned & Packaged,6300000000016,each,3.69,1.91,0,Review GST/HST
+CAN-002,Canned Tuna 170 g,Canned & Packaged,6300000000017,each,4.49,2.55,0,Review GST/HST
+CAN-003,Penne Pasta 900 g,Canned & Packaged,6300000000018,each,4.49,2.18,0,Review GST/HST
+CAN-004,Pasta Sauce 650 mL,Canned & Packaged,6300000000019,each,4.99,2.65,0,Review GST/HST
+CAN-005,Canned Corn 341 mL,Canned & Packaged,6300000000020,each,2.79,,0,Review GST/HST
+DAI-001,2% Milk 2 L,Dairy & Eggs,6300000000021,each,5.49,4.3,1,Basic grocery
+DAI-002,Large Eggs 12 Pack,Dairy & Eggs,6300000000022,each,5.99,5.04,1,Basic grocery
+DAI-003,Plain Yogurt 750 g,Dairy & Eggs,6300000000023,each,4.99,3.25,0,Basic grocery
+DAI-004,Cheddar Cheese 400 g,Dairy & Eggs,6300000000024,each,7.49,5.05,0,Basic grocery
+DAI-005,Butter 454 g,Dairy & Eggs,6300000000025,each,6.99,5.0,1,Basic grocery
+BAK-001,Whole Wheat Bread 675 g,Bakery & Sandwiches,6300000000026,each,3.99,2.25,1,Basic grocery
+BAK-002,White Bread 675 g,Bakery & Sandwiches,6300000000027,each,3.49,1.92,1,Basic grocery
+BAK-003,Croissants 4 Pack,Bakery & Sandwiches,6300000000028,each,5.49,3.2,0,Basic grocery
+BAK-004,Chicken Sandwich 1 Pack,Bakery & Sandwiches,6300000000029,each,6.99,4.4,0,Basic grocery
+BAK-005,Blueberry Muffins 4 Pack,Bakery & Sandwiches,6300000000030,each,5.49,3.15,0,Basic grocery
+DEL-001,Sliced Turkey 200 g,Deli & Chilled,6300000000031,each,7.99,5.25,0,Basic grocery
+DEL-002,Chicken Breast 500 g,Deli & Chilled,6300000000032,each,10.49,7.8,0,Basic grocery
+DEL-003,Hummus 250 g,Deli & Chilled,6300000000033,each,4.99,2.85,0,Basic grocery
+DEL-004,Garden Salad 300 g,Deli & Chilled,6300000000034,each,5.99,3.65,0,Basic grocery
+DEL-005,Feta Cheese 200 g,Deli & Chilled,6300000000035,each,6.99,4.25,0,Basic grocery
+CLN-001,Laundry Detergent 1.5 L,Household Cleaning,6300000000036,each,12.99,7.8,0,Review GST/HST
+CLN-002,Dish Soap 750 mL,Household Cleaning,6300000000037,each,4.99,2.45,0,Review GST/HST
+CLN-003,Surface Cleaner 750 mL,Household Cleaning,6300000000038,each,6.49,3.45,0,Review GST/HST
+CLN-004,Bleach 1.27 L,Household Cleaning,6300000000039,each,4.29,2.3,0,Review GST/HST
+CLN-005,Sponges 6 Pack,Household Cleaning,6300000000040,each,4.99,2.6,0,Review GST/HST
+KIT-001,Food Storage Boxes 3 Pack,Kitchenware,6300000000041,each,12.99,7.0,0,Review GST/HST
+KIT-002,Water Bottle 750 mL,Kitchenware,6300000000042,each,13.99,7.5,0,Review GST/HST
+KIT-003,Steel Ladle 1 Piece,Kitchenware,630001230012,each,8.49,4.7,0,Review GST/HST
+KIT-004,Dish Towels 3 Pack,Kitchenware,630001230012,each,8.99,4.7,0,Review GST/HST
+KIT-005,Silicone Spatula 1 Piece,Kitchenware,6300000000045,each,7.49,,0,Review GST/HST
+HOM-001,AA Batteries 8 Pack,Hardware & Home,6300000000046,each,9.99,5.77,0,Review GST/HST
+HOM-002,LED Bulbs 2 Pack,Hardware & Home,6300000000047,each,10.99,6.1,0,Review GST/HST
+HOM-003,Adhesive Hooks 6 Pack,Hardware & Home,6300000000048,each,6.99,3.65,0,Review GST/HST
+HOM-004,Measuring Tape 3 m,Hardware & Home,6300000000049,each,8.49,4.65,0,Review GST/HST
+HOM-005,Screwdriver Set 6 Piece,Hardware & Home,6300000000050,each,15.99,8.95,0,Review GST/HST

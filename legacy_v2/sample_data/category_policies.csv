@@ -1,0 +1,11 @@
+category,low_days,target_days,high_days,lead_days,target_margin,track_dates,silent_zero_days,max_markdown_pct
+Dry Fruits & Nuts,7,14,33,2,0.43,0,3,0.2
+Rice & Grains,7,14,30,2,0.33,0,3,0.2
+Snacks & Beverages,5,11,26,2,0.44,0,3,0.2
+Canned & Packaged,8,17,40,2,0.39,0,3,0.2
+Dairy & Eggs,3,6,12,2,0.28,1,3,0.35
+Bakery & Sandwiches,2,4,8,2,0.38,1,3,0.35
+Deli & Chilled,3,6,12,2,0.36,1,3,0.35
+Household Cleaning,10,20,48,2,0.43,0,3,0.2
+Kitchenware,14,27,65,2,0.45,0,3,0.2
+Hardware & Home,12,23,56,2,0.42,0,3,0.2

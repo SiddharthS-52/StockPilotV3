@@ -1,0 +1,22 @@
+issue_id,issue_type,source_ref,sku,date,description,reported_qty,unit_price_cad,reported_onhand,status
+DQ-SALE-001,unidentified_sale,UNMAPPED-001,,2026-10-23,Almond pack no POS SKU,1,3.49,,open
+DQ-SALE-002,unidentified_sale,UNMAPPED-002,,2026-10-23,Cleaning refill unknown,2,4.99,,open
+DQ-SALE-003,unidentified_sale,UNMAPPED-003,,2026-10-23,Unknown canned product,3,6.49,,open
+DQ-SALE-004,unidentified_sale,UNMAPPED-004,,2026-10-23,Unknown bakery barcode,1,7.99,,open
+DQ-SALE-005,unidentified_sale,UNMAPPED-005,,2026-10-23,Missing POS lookup for snack,2,9.49,,open
+DQ-SALE-006,unidentified_sale,UNMAPPED-006,,2026-10-23,Unmatched milk item,3,10.99,,open
+DQ-SALE-007,unidentified_sale,UNMAPPED-007,,2026-10-23,Almond pack no POS SKU,1,3.49,,open
+DQ-SALE-008,unidentified_sale,UNMAPPED-008,,2026-10-23,Cleaning refill unknown,2,4.99,,open
+DQ-SALE-009,unidentified_sale,UNMAPPED-009,,2026-10-23,Unknown canned product,3,6.49,,open
+DQ-SALE-010,unidentified_sale,UNMAPPED-010,,2026-10-23,Unknown bakery barcode,1,7.99,,open
+DQ-SALE-011,unidentified_sale,UNMAPPED-011,,2026-10-23,Missing POS lookup for snack,2,9.49,,open
+DQ-SALE-012,unidentified_sale,UNMAPPED-012,,2026-10-23,Unmatched milk item,3,10.99,,open
+DQ-SALE-013,unidentified_sale,UNMAPPED-013,,2026-10-23,Almond pack no POS SKU,1,3.49,,open
+DQ-SALE-014,unidentified_sale,UNMAPPED-014,,2026-10-23,Cleaning refill unknown,2,4.99,,open
+DQ-SALE-015,unidentified_sale,UNMAPPED-015,,2026-10-23,Unknown canned product,3,6.49,,open
+DQ-SALE-016,unidentified_sale,UNMAPPED-016,,2026-10-23,Unknown bakery barcode,1,7.99,,open
+DQ-COUNT-001,impossible_count,COUNT-RAW-1,SNK-004,2026-10-23,Unusable negative on-hand count in an external file,,,-2,open
+DQ-COUNT-002,impossible_count,COUNT-RAW-2,DAI-003,2026-10-23,Unusable negative on-hand count in an external file,,,-3,open
+DQ-COUNT-003,impossible_count,COUNT-RAW-3,HOM-002,2026-10-23,Unusable negative on-hand count in an external file,,,-4,open
+DQ-COUNT-004,impossible_count,COUNT-RAW-4,BAK-004,2026-10-23,Unusable negative on-hand count in an external file,,,-5,open
+DQ-COUNT-005,impossible_count,COUNT-RAW-5,KIT-003,2026-10-23,Unusable negative on-hand count in an external file,,,-6,open

@@ -1,0 +1,30 @@
+STOCKPILOT V2 - WINDOWS QUICK START
+
+1. Install Python 3.11 or 3.12 from https://www.python.org/downloads/
+   During install, enable "Add Python to PATH".
+
+2. Extract StockPilot_Inventory_Advisor_V2.zip to a normal folder.
+
+3. Double-click run.bat inside that folder.
+   The first run needs internet to download Python packages.
+
+4. Go to http://localhost:8501 in your web browser.
+
+5. Sign in:
+   Username: owner
+   Password: demo123
+
+6. The demo grocery store loads on first launch. Look at the KPIs,
+   choose a card under "Today's next steps", then use the guided panel.
+
+7. Download and inspect example CSVs from the sidebar. All money is CAD.
+
+YOUR CHANGES STAY ON THIS COMPUTER in data/stockpilot_v2.sqlite3.
+Resetting demo data or onboarding a new store replaces the database contents.
+
+A PDF with selectable text and a CSV invoice work without external OCR software.
+For photographs or scanned invoices, install Tesseract OCR separately.
+Camera barcode decoding is optional; typing/paired barcode scanners work too.
+
+This demo is local only, not a hosted or secure production SaaS.
+See README.md for all details and troubleshooting.
