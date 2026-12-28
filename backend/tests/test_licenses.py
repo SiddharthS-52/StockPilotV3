@@ -61,9 +61,13 @@ def closure(roots: list[str]) -> dict[str, metadata.Distribution]:
 
 
 def license_texts(dist: metadata.Distribution) -> list[str]:
+    """What a package says about its licence: the SPDX expression, the classifiers, and the HEAD of the
+    free-text field. The free-text field of some wheels (pandas on Linux) holds the whole licence file,
+    including notices for bundled third-party code, so only its first lines are the package's own claim."""
     meta = dist.metadata
-    return [meta.get("License-Expression") or "", meta.get("License") or ""] + [
-        c for c in (meta.get_all("Classifier") or []) if c.startswith("License")]
+    return ([meta.get("License-Expression") or ""]
+            + [c for c in (meta.get_all("Classifier") or []) if c.startswith("License")]
+            + [(meta.get("License") or "")[:300]])
 
 
 # ---------------------------------------------------------------- the checker itself
@@ -112,3 +116,26 @@ def test_the_gate_would_catch_pymupdf_if_someone_added_it_back():
     pytest.importorskip("fitz")                                  # only meaningful where it is installed (local V2 setups)
     offenders = [n for n, d in closure(["pymupdf"]).items() if any(is_strong_copyleft(t) for t in license_texts(d))]
     assert "pymupdf" in offenders
+
+
+class _FakeMeta(dict):
+    def get_all(self, key):
+        return self.get(key + "s")
+
+
+class _FakeDist:
+    def __init__(self, **fields):
+        self.metadata = _FakeMeta(**fields)
+
+
+def test_a_long_licence_file_that_mentions_bundled_gpl_code_deep_inside_is_not_the_packages_own_licence():
+    body = "BSD 3-Clause License\n" + "Redistribution and use ... " * 300 + "\nlibgcc: GNU General Public License v3 with GCC exception"
+    dist = _FakeDist(**{"License": body, "Classifiers": ["License :: OSI Approved :: BSD License"]})
+    assert not any(is_strong_copyleft(t) for t in license_texts(dist))
+
+
+def test_a_package_that_declares_agpl_up_front_is_flagged_however_it_says_so():
+    for fields in ({"License": "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"},
+                   {"License-Expression": "AGPL-3.0-or-later"},
+                   {"Classifiers": ["License :: OSI Approved :: GNU Affero General Public License v3"]}):
+        assert any(is_strong_copyleft(t) for t in license_texts(_FakeDist(**fields)))
