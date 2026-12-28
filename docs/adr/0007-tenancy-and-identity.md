@@ -25,6 +25,16 @@
 - **Choosing a tenant.** After authentication the API reads the user's memberships (`user_tx`, which exposes only their own), picks the tenant, and runs everything else inside `tenant_tx(tenant, user)`.
 - The permission matrix (who may reverse an entry, approve an order, change a price...) is code with a test per endpoint (step 2.4), following ADR 0003 Q2/Q3.
 
+### How step 2.4 implements this
+
+- `jwt_auth.py` accepts a token only if: it names an allowed ASYMMETRIC algorithm (so `alg: none` and HS256-with-the-public-key fail), it carries a key id that the provider publishes (keys inside a token are never used), the signature, issuer and audience match, it is not expired (30 s leeway) or not yet valid, and it has a subject. Keys come from the provider's JWKS endpoint, cached; an unknown key id triggers at most one refresh per 30 s, so garbage cannot make us hammer the provider; an unreachable provider is a 503, not a 401.
+- `deps.py` resolves, in order: token (401) -> user provisioned -> organisation chosen among the user's OWN memberships (the `X-Tenant-Id` header is a choice, never trusted: 400/403) -> store chosen among those the membership may use (403) -> role checked against the permission the endpoint declared (403). A user with no organisation is refused everywhere.
+- The role is read from the database on every request, so a demotion applies at once. Tokens carry identity only.
+- **Invitations.** An owner invites by email; the response shows a random 256-bit token once and only its SHA-256 is stored. Accepting needs a signed-in user whose VERIFIED email equals the invitation's, within 7 days, once. Accepting runs in the inviting organisation's context only after the token's hash matched, so no cross-tenant lookup exists. An organisation always keeps at least one owner.
+- Every endpoint declares exactly one permission (or is public, or needs only a signed-in user). `tests/api/test_permission_matrix.py` discovers the routes, compares them with a written matrix and exercises every role against every endpoint, plus no token, bad token, expired token and a user with no organisation.
+- Sessions: there are none. Each request carries a bearer token, so there is no session cookie to steal or forge and no CSRF surface; responses are `no-store` and carry a request id that also lands in the audit trail.
+- Not in this step: rate limiting and login throttling (the identity provider owns login), CORS (when the dashboard exists), and publishing an OpenAPI schema (disabled until we choose to).
+
 ## 3. Choices left open on purpose
 
 - **Auth vendor.** Not needed to write or test any of the above. Criteria when choosing: standard OIDC with MFA and step-up for approvers, acceptable pricing at pilot scale, documented data location.

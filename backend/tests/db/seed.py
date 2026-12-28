@@ -43,4 +43,7 @@ def seed_tenant(urls: dict, label: str) -> dict:
             q("INSERT INTO markdown_labels VALUES (%s,%s,'MARK-1',%s,'MILK','LOT-1',5.49,4.12,2,'Label prepared','')", tenant, store, D1)
             q("INSERT INTO idempotency_keys (tenant_id, key, request_hash, response) VALUES (%s,'idem-1','h',%s)", tenant, Jsonb({"ok": True}))
             q("INSERT INTO jobs (tenant_id, store_id, kind, payload) VALUES (%s,%s,'noop',%s)", tenant, store, Jsonb({}))
+            inv = q("INSERT INTO invitations (tenant_id, email, role, token_hash, expires_at, created_by) VALUES (%s,%s,'staff',%s,now() + interval '7 days',%s) RETURNING id",
+                    tenant, f"invitee-{label.lower()}@x.test", uuid.uuid4().hex, user).fetchone()["id"]
+            q("INSERT INTO invitation_stores VALUES (%s,%s,%s)", tenant, inv, store)
     return {"user": user, "tenant": tenant, "store": store, "label": label}

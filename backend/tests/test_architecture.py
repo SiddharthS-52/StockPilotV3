@@ -50,14 +50,27 @@ def test_the_synthetic_data_generator_is_standalone():
     assert offenders("synthetic", forbidden_relative=("services", "domain"), allowed_absolute=THIRD_PARTY_ALLOWED) == []
 
 
-@pytest.mark.parametrize("module", ["sqlite3", "streamlit", "fastapi", "openai", "requests", "httpx", "fitz", "pymupdf"])
+@pytest.mark.parametrize("module", ["sqlite3", "streamlit", "openai", "requests", "fitz", "pymupdf"])
 def test_no_backend_code_imports_a_web_ai_or_network_library_or_sqlite(module):
     users = [str(p.relative_to(APP)) for p in APP.rglob("*.py") if any(m == module for m, _, _ in imports(p))]
     assert users == []
 
 
+@pytest.mark.parametrize("module", ["fastapi", "starlette", "jwt", "httpx", "pydantic"])
+def test_only_the_api_package_may_import_the_web_stack(module):
+    users = [str(p.relative_to(APP)) for p in APP.rglob("*.py")
+             if "api" not in p.relative_to(APP).parts and any(m == module for m, _, _ in imports(p))]
+    assert users == []
+
+
+def test_domain_and_services_never_import_the_api_or_persistence_layers_and_persistence_never_the_api():
+    assert offenders("domain", forbidden_relative=("api",), allowed_absolute=THIRD_PARTY_ALLOWED) == []
+    assert offenders("services", forbidden_relative=("api",), allowed_absolute=THIRD_PARTY_ALLOWED) == []
+    assert offenders("persistence", forbidden_relative=("api",), allowed_absolute=THIRD_PARTY_ALLOWED | {"psycopg", "sqlalchemy", "alembic"}) == []
+
+
 @pytest.mark.parametrize("module", ["psycopg", "sqlalchemy", "alembic"])
 def test_only_the_persistence_package_may_import_a_database_driver_or_migration_tool(module):
     users = [str(p.relative_to(APP)) for p in APP.rglob("*.py")
-             if "persistence" not in p.relative_to(APP).parts and any(m == module for m, _, _ in imports(p))]
+             if not {"persistence", "api"} & set(p.relative_to(APP).parts) and any(m == module for m, _, _ in imports(p))]
     assert users == []
