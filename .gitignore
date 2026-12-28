@@ -31,3 +31,6 @@ private_data/
 Thumbs.db
 .idea/
 .vscode/
+
+# Vendored engine copy used only for spike deploys
+spikes/vercel-fastapi/stockpilot/

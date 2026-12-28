@@ -1,0 +1,9 @@
+{
+  "regions": ["yul1"],
+  "functions": {
+    "main.py": { "maxDuration": 60 }
+  },
+  "crons": [
+    { "path": "/jobs/drain", "schedule": "0 5 * * *" }
+  ]
+}

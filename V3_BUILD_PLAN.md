@@ -53,7 +53,7 @@
 | ID | Finding | Why it matters for V3 |
 |---|---|---|
 | A1 | **Mutable ledger.** `import_daily` does `ON CONFLICT(movement_id) DO UPDATE SET units=…` (`store.py:441`). A posted sale/receipt is silently rewritten. | Contradicts the V3 rule "posted movements are never edited". Replace with *import batches*: re-upload = reverse the prior batch's entries and post new ones, all linked to one idempotency key. |
-| A2 | **Scale.** `analyze()` loops per SKU and re-filters whole DataFrames inside the loop (`recent_cost[recent_cost.sku==sku]`, `_period_totals` per silent candidate). Fine for 50 SKUs; a real independent grocer has 5,000–30,000. `load()` also reads every table in full per request. | Engine must be vectorised (groupby once) and run in a worker, with results persisted as snapshots/recommendations. Needs a load test at ≥10k SKUs. |
+| A2 | **Scale (now measured).** `analyze()` loops per SKU and re-filters whole DataFrames inside the loop (`recent_cost[recent_cost.sku==sku]`, `_period_totals` per silent candidate). Measured on a replicated synthetic store: 0.16 s at 50 SKUs, 1.4 s at 200, 7.5 s at 500, **42.8 s at 1,000** (~n^2.5; an estimated ~40 min at 5,000 SKUs). A real independent grocer has 5,000–30,000. `load()` also reads every table in full per request (see `spikes/vercel-fastapi/FINDINGS.md`). | Engine must be vectorised (groupby once) and run in a worker, with results persisted as snapshots/recommendations. Needs a load test at ≥10k SKUs. |
 | A3 | **Integer-only units.** `_int()` rejects fractions. Produce, deli and bulk items are sold by weight. | Decision D3. Cheap to fix now (NUMERIC(12,3)), expensive after data exists. |
 | A4 | **Global destructive onboarding.** `import_store` deletes every table, then reloads. | Must become a tenant-scoped, versioned import; never a global wipe. |
 | A5 | **Server-side barcode decoding** via `pyzbar` + system ZBar (`app.py:378`). | Doesn't fit a React/API design. Use browser-side decoding (ZXing / native `BarcodeDetector`) in the dashboard. |
@@ -194,7 +194,7 @@ Each step lists the **deliverable** and how we know it is **done**. Every phase 
 | 0.3 | Copy V2 into `legacy_v2/`; run its 23 tests on Python 3.11/3.12 and 3.14 | Baseline: all pass, results recorded |
 | 0.4 | Start long-lead items: Meta business verification + WhatsApp number, cloud account/billing alerts, OpenAI org + separate dev/prod projects, domain + DNS | Each has an owner and a status |
 | 0.5 | Collect 20–30 real supplier invoices (photos, PDFs, CSVs) and a real store's sales/inventory export if a pilot store will share one | Stored privately (not in git) |
-| 0.6 | **Vercel feasibility spike** (throw-away, in `spikes/`): FastAPI function importing pandas + the V2 engine; connect to a marketplace Postgres through a pooler; prove `SET LOCAL` tenant context + an RLS policy; run a scheduled/queued job; store and read a file | Written findings (limits, region, cost, what failed) and a go / fallback decision in an ADR |
+| 0.6 | **Vercel feasibility spike** (throw-away, in `spikes/`): FastAPI function importing pandas + the V2 engine; connect to a marketplace Postgres through a pooler; prove `SET LOCAL` tenant context + an RLS policy; run a scheduled/queued job; store and read a file | Written findings (limits, region, cost, what failed) and a go / fallback decision in an ADR. **Status: conditional go; live checks L1–L5 open** (`spikes/vercel-fastapi/FINDINGS.md`) |
 
 ### Phase 1 — Stabilise and extract the V2 engine (weeks 1–4) ⚑
 
@@ -208,7 +208,7 @@ Each step lists the **deliverable** and how we know it is **done**. Every phase 
 | 1.6 | Fix audit #5: store-aware dates everywhere; ban bare `date.today()` | Test passes under `TZ=UTC` and a Pacific time zone near midnight |
 | 1.7 | Apply D3/D9: decimal quantities, neutral currency columns | Existing tests migrated and green |
 | 1.8 | Extract `domain/` (pure functions over plain data) from `logic.py`/`store.py`; define repository interfaces | Core calculations run with no Streamlit, no SQLite import |
-| 1.9 | Vectorise `analyze()`; generate a 10k-SKU × 180-day synthetic set | Full analysis within an agreed latency budget (target set after measuring) |
+| 1.9 ⚑ | **Do this first in Phase 1.** Vectorise `analyze()` (and `load()`); benchmark with `spikes/vercel-fastapi/scripts/scale_probe.py` plus a 10k-SKU × 180-day set | 5,000 SKUs analysed in well under the 300 s function limit (target: under 30 s) and 10,000 SKUs run as a job; results identical to the original engine on the 50-SKU set |
 | 1.10 | Replace PyMuPDF (D5); move barcode decoding out of the server (A5) | Invoice PDF test still passes; no AGPL dependency remains |
 
 **Exit gate:** original 23 tests (ported) + new regression tests for audit #1–5 and A1/A3 pass; engine usable as a library.

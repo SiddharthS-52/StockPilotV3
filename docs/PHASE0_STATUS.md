@@ -9,7 +9,8 @@ Last updated: 2026-12-28
 | 0.3 | V2 copied into `legacy_v2/`, baseline tests run | Done on Python 3.14.3: **23 passed**. Python 3.12 runs only in CI (not available locally) |
 | 0.4 | Long-lead items (Meta/WhatsApp verification, cloud/Vercel account and billing alerts, OpenAI dev/prod projects, domain) | **Owner action needed**; none started |
 | 0.5 | Collect real supplier invoices and a real store export | **Owner action needed**; keep out of git |
-| 0.6 | Vercel feasibility spike | Not started |
+| 0.6 | Vercel feasibility spike | **Partly done.** Docs verified; isolation, job queue, storage adapter and engine tested locally (22 tests pass); engine scale measured. Live Vercel checks L1–L5 need your Vercel account. Findings: `spikes/vercel-fastapi/FINDINGS.md`, ADR 0002 |
+| 0.7 | Auth vendor and Postgres provider chosen | Open. Evaluate Supabase (as plain Postgres) first because Neon has no Canadian region; auth vendor not yet compared |
 
 ## Baseline (step 0.3)
 

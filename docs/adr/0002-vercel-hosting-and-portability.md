@@ -1,6 +1,6 @@
 # ADR 0002 — Vercel hosting and portability rules
 
-- **Status:** proposed (confirmed or replaced by the outcome of the Phase 0 Vercel spike, plan step 0.6)
+- **Status:** accepted, conditional. The spike (`spikes/vercel-fastapi/FINDINGS.md`) found no blocker locally and in the docs, but the live deployment checks L1–L5 are still open. Phase 2 design waits on them.
 - **Date:** 2026-12-28
 
 ## Context
@@ -23,6 +23,13 @@ The owner wants to build and pilot on Vercel and move to AWS/GCP/Azure after cli
 - A scheduled or queued job runs and completes.
 - A file is stored and read back through the `storage` adapter.
 - Findings recorded: limits hit, regions, monthly cost, anything that failed. Outcome: **go** or **fallback**.
+
+## Spike outcome (2026-12-28)
+
+- Tenant isolation through transaction-local `set_config` and a Postgres job queue pass 13 tests, including 4 concurrent workers; a mutation check confirms the tests catch a broken RLS setup.
+- The V2 engine fits in a function by size (171 MB deps vs 500 MB limit) but **not by speed**: `analyze` takes ~43 s at 1,000 SKUs and scales roughly n^2.5. It must be vectorised (plan step 1.9) and run as a job.
+- Neon has no Canadian region; Supabase (plain Postgres only) is the first candidate to evaluate. Hobby plan is non-commercial, so Pro is needed before paying clients.
+- Not yet verified: live deploy, real pooler, `yul1` on our plan, scheduled invocation, Blob adapter.
 
 ## Consequences
 
