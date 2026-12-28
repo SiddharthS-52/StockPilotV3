@@ -42,6 +42,12 @@ class Quarantine:
     def __init__(self) -> None:
         self._items: dict[str, QuarantineItem] = {}
 
+    @classmethod
+    def from_items(cls, items: list[QuarantineItem]) -> "Quarantine":
+        q = cls()
+        q._items = {i.issue_id: i for i in items}
+        return q
+
     def items(self) -> list[QuarantineItem]:
         return list(self._items.values())
 

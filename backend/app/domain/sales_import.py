@@ -211,11 +211,12 @@ class DailySalesImporter:
     or nothing does.
     """
 
-    def __init__(self, ledger: Ledger, catalog: Iterable[str], opening_date: date, quarantine: Quarantine | None = None):
+    def __init__(self, ledger: Ledger, catalog: Iterable[str], opening_date: date, quarantine: Quarantine | None = None,
+                 complete_days: Iterable[date] = ()):
         self.ledger = ledger
         self.catalog = frozenset(catalog)
         self.opening_date = opening_date
-        self._complete: set[date] = set()
+        self._complete: set[date] = set(complete_days)
         self.quarantine = quarantine if quarantine is not None else Quarantine()
 
     @property

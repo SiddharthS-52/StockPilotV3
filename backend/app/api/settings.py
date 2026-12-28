@@ -12,6 +12,7 @@ class Settings:
     auth_audience: str                     # this API's audience (`aud`)
     auth_jwks_url: str | None = None       # where the provider publishes its public keys
     invitation_ttl_days: int = 7
+    storage_dir: str | None = None         # where original uploads are kept (local adapter; a cloud adapter replaces it, ADR 0002)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -19,4 +20,4 @@ class Settings:
         if missing:
             raise RuntimeError("missing environment variables: " + ", ".join(missing))
         return cls(os.environ["DATABASE_URL"], os.environ["AUTH_ISSUER"], os.environ["AUTH_AUDIENCE"],
-                   os.environ.get("AUTH_JWKS_URL"), int(os.environ.get("INVITATION_TTL_DAYS", "7")))
+                   os.environ.get("AUTH_JWKS_URL"), int(os.environ.get("INVITATION_TTL_DAYS", "7")), os.environ.get("STORAGE_DIR"))

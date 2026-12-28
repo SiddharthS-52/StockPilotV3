@@ -134,7 +134,7 @@ def post_daily_receipts(ledger: Ledger, lots: LotBook, raw_rows: Iterable[Mappin
         if wanted != existing:
             lots.void_for_entry(live.entry_id, f"replaced by batch {batch_id}")
             for index, (best_before, units) in enumerate(wanted, start=1):
-                lots.add(Lot(f"LOT-E{live.entry_id}-{index}-{batch_id}", sku, day, best_before, units,
+                lots.add(Lot(f"LOT-{batch_id}-{day.isoformat()}-{sku}-{index}", sku, day, best_before, units,
                              live.unit_cost, SOURCE_TYPE, batch_id, live.entry_id))
                 created += 1
                 undated += best_before is None

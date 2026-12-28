@@ -52,6 +52,13 @@ class LotBook:
         self._lots: dict[str, Lot] = {}
         self._events: list[tuple[str, str, str]] = []     # (lot_id, event, detail)
 
+    @classmethod
+    def from_lots(cls, lots: list[Lot]) -> "LotBook":
+        """Restore stored lots. Events are only those recorded after loading, so a repository writes just the new ones."""
+        book = cls()
+        book._lots = {l.lot_id: l for l in lots}
+        return book
+
     @property
     def events(self) -> tuple[tuple[str, str, str], ...]:
         return tuple(self._events)

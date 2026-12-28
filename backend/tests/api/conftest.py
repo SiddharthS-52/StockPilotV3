@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 import uuid
+from datetime import datetime, timezone
 
 import jwt
 import pytest
@@ -18,6 +19,7 @@ from app.api.main import create_app
 from app.api.settings import Settings
 from app.persistence import provision
 from app.persistence.db import connect, tenant_tx
+from app.persistence.storage import LocalDirectoryStorage
 from tests.db.conftest import database, fresh_database, server_url  # noqa: F401  (fixtures)
 
 ISSUER, AUDIENCE, KID = "https://idp.example.test/", "stockpilot-api", "key-1"
@@ -62,9 +64,13 @@ def verifier(signer) -> TokenVerifier:
     return TokenVerifier(ISSUER, AUDIENCE, StaticJwks([signer.jwk()]))
 
 
+STORE_NOW = lambda: datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc)      # 11:00 in Toronto: the store's date is 2026-10-28
+
+
 @pytest.fixture(scope="session")
-def client(database, verifier):  # noqa: F811
-    app = create_app(Settings(database[provision.APP], ISSUER, AUDIENCE), verifier)
+def client(database, verifier, tmp_path_factory):  # noqa: F811
+    app = create_app(Settings(database[provision.APP], ISSUER, AUDIENCE), verifier,
+                     storage=LocalDirectoryStorage(tmp_path_factory.mktemp("blobs")), now_fn=STORE_NOW)
     return TestClient(app, raise_server_exceptions=False)
 
 

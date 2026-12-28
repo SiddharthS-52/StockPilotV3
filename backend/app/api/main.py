@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
+from typing import Callable
 
 from fastapi import FastAPI, Request
 
+from ..persistence.storage import LocalDirectoryStorage, ObjectStorage
 from .jwt_auth import HttpJwks, TokenVerifier
 from .routes import router
 from .settings import Settings
@@ -12,10 +15,13 @@ from .settings import Settings
 SECURITY_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 
 
-def create_app(settings: Settings, verifier: TokenVerifier) -> FastAPI:
+def create_app(settings: Settings, verifier: TokenVerifier, storage: ObjectStorage | None = None,
+               now_fn: Callable[[], datetime] | None = None) -> FastAPI:
     app = FastAPI(title="StockPilot API", docs_url=None, redoc_url=None, openapi_url=None)   # no public schema until we choose to publish one
     app.state.settings = settings
     app.state.verifier = verifier
+    app.state.storage = storage or (LocalDirectoryStorage(settings.storage_dir) if settings.storage_dir else None)
+    app.state.now_fn = now_fn                                          # tests pin the store's clock; None means the real one
 
     @app.middleware("http")
     async def request_context(request: Request, call_next):

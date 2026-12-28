@@ -73,6 +73,24 @@ class Ledger:
         self._seq = 0
         self._next_id = 0
 
+    @classmethod
+    def from_snapshot(cls, entries: list[Entry], *, carried: dict[str, tuple[date, Decimal]] | None = None) -> "Ledger":
+        """Rebuild a ledger from stored entries (ordered by id), as a database repository does.
+
+        `carried` gives, per SKU, a day and the stock balance AT THE START OF that day's slice: when only
+        the entries from a certain day onwards were loaded, the earlier history is represented by one
+        synthetic opening entry (negative id, never written back). Real opening entries come with `entries`.
+        """
+        ledger = cls()
+        synthetic = [Entry(-(n + 1), 0, sku, day, "opening", balance, None, None, "opening")
+                     for n, (sku, (day, balance)) in enumerate(sorted((carried or {}).items()))]
+        loaded = synthetic + list(entries)
+        ledger._entries = loaded
+        ledger._opening = {e.sku: e.occurred_on for e in loaded if e.kind == "opening"}
+        ledger._seq = max([e.seq for e in loaded], default=0)
+        ledger._next_id = max([e.entry_id for e in loaded], default=0) + 1
+        return ledger
+
     # ------------------------------------------------------------------ reads
     @property
     def entries(self) -> tuple[Entry, ...]:

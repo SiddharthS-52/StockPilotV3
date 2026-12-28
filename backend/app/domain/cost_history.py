@@ -63,6 +63,16 @@ class ValueHistory:
     def __init__(self) -> None:
         self._events: list[ValueEvent] = []
         self._seq = 0
+        self._next_id = 0
+
+    @classmethod
+    def from_events(cls, events: list[ValueEvent]):
+        """Restore stored events (their ids and recording order are kept)."""
+        book = cls()
+        book._events = sorted(events, key=lambda e: e.seq)
+        book._seq = max([e.seq for e in events], default=0)
+        book._next_id = max([e.event_id for e in events], default=-1) + 1
+        return book
 
     # ------------------------------------------------------------------ reads
     @property
@@ -153,9 +163,10 @@ class ValueHistory:
     def _append(self, sku, effective_on, old, new, source_type, source_ref, entry_id, actor, note, approved_by,
                 reverts) -> ValueEvent:
         self._seq += 1
-        event = ValueEvent(len(self._events), self._seq, self.attribute, sku, effective_on, old, new, source_type,
+        event = ValueEvent(self._next_id, self._seq, self.attribute, sku, effective_on, old, new, source_type,
                            source_ref, entry_id, actor, note, approved_by, reverts)
         self._events.append(event)
+        self._next_id += 1
         return event
 
 

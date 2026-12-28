@@ -3,18 +3,24 @@ user (`Authenticated`), or is listed in PUBLIC_ROUTES. tests/api/test_permission
 from __future__ import annotations
 
 import hashlib
+import re
 import secrets
 import uuid
 from dataclasses import asdict
 from datetime import datetime, timedelta, timezone
 
 import psycopg
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from ..domain.barcodes import resolve_scan
-from ..domain.permissions import Permission, Role
+from ..domain.csv_upload import MAX_BYTES
+from ..domain.permissions import Permission, PermissionDenied, Role
+from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY
 from ..persistence.db import tenant_tx, user_tx
+from ..persistence.import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
+from ..persistence.storage import StorageError, safe_filename
 from .deps import (EMAIL, Authenticated, Identity, Principal, PermissionRequired, audit, get_conn, require_store)
 
 router = APIRouter()
@@ -68,7 +74,7 @@ def balances(limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0
             "FROM products p LEFT JOIN ledger_entries e ON e.tenant_id = p.tenant_id AND e.store_id = p.store_id AND e.sku = p.sku "
             "WHERE p.store_id = %s GROUP BY p.sku, p.item_name, p.category ORDER BY p.sku LIMIT %s OFFSET %s",
             (store, limit, offset)).fetchall()
-    return [{"sku": r["sku"], "item_name": r["item_name"], "category": r["category"], "on_hand": str(r["on_hand"].normalize() if r["on_hand"] else 0)}
+    return [{"sku": r["sku"], "item_name": r["item_name"], "category": r["category"], "on_hand": format(r["on_hand"].normalize(), "f") if r["on_hand"] else "0"}
             for r in rows]
 
 
@@ -223,3 +229,96 @@ def remove_member(membership_id: uuid.UUID, principal: Principal = Depends(Permi
         conn.execute("DELETE FROM membership_stores WHERE membership_id = %s", (membership_id,))
         conn.execute("DELETE FROM memberships WHERE id = %s", (membership_id,))
         audit(conn, principal, "team.removed", "membership", str(membership_id), {"role": member["role"]}, None)
+
+
+# ---------------------------------------------------------------- daily file imports (plan step 2.5)
+
+IDEMPOTENCY_KEY = re.compile(r"^[A-Za-z0-9._:-]{1,128}$")
+
+
+async def read_upload(request: Request) -> bytes:
+    """The raw request body, refused as soon as it passes the size limit (not after buffering all of it)."""
+    declared = request.headers.get("Content-Length", "")
+    if declared.isdigit() and int(declared) > MAX_BYTES:
+        raise HTTPException(413, f"the file is larger than {MAX_BYTES // (1024 * 1024)} MB")
+    chunks, size = [], 0
+    async for chunk in request.stream():
+        size += len(chunk)
+        if size > MAX_BYTES:
+            raise HTTPException(413, f"the file is larger than {MAX_BYTES // (1024 * 1024)} MB")
+        chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _import(kind: str, request: Request, principal: Principal, conn, data: bytes, mode: str, filename: str | None,
+            idempotency_key: str | None):
+    storage = request.app.state.storage
+    if storage is None:
+        raise HTTPException(503, "file storage is not configured")
+    if idempotency_key is not None and not IDEMPOTENCY_KEY.match(idempotency_key):
+        raise HTTPException(400, "Idempotency-Key must be 1-128 letters, digits or . _ : -")
+    if mode not in (LISTED_ONLY, FULL_STORE_DECLARED):
+        raise HTTPException(422, f"mode must be {LISTED_ONLY} or {FULL_STORE_DECLARED}")
+    store = require_store(principal)
+    ctx = ImportContext(principal.tenant_id, store, principal.user_id, principal.role, principal.request_id)
+    try:
+        outcome = run_import(conn, ctx, storage, kind=kind, filename=filename, data=data, idempotency_key=idempotency_key,
+                             mode=mode, now_fn=request.app.state.now_fn)
+    except IdempotencyConflict as exc:
+        raise HTTPException(409, str(exc)) from None
+    except PermissionDenied as exc:
+        raise HTTPException(403, str(exc)) from None
+    body = {"batch_id": outcome.batch_id, "status": outcome.status, "replayed": outcome.replayed, "summary": outcome.summary}
+    return JSONResponse(body, status_code=200 if outcome.status == "posted" else 422)
+
+
+@router.post("/imports/sales")
+def import_sales(request: Request, mode: str = Query(LISTED_ONLY), filename: str | None = Query(None, max_length=200),
+                 idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+                 principal: Principal = Depends(PermissionRequired(Permission.SALES_IMPORT)),
+                 conn: psycopg.Connection = Depends(get_conn), data: bytes = Depends(read_upload)):
+    """The day's POS file (CSV in the request body). Posted whole or not at all; sending it again changes nothing."""
+    return _import(SALES, request, principal, conn, data, mode, filename, idempotency_key)
+
+
+@router.post("/imports/receipts")
+def import_receipts(request: Request, filename: str | None = Query(None, max_length=200),
+                    idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+                    principal: Principal = Depends(PermissionRequired(Permission.RECEIPTS_IMPORT)),
+                    conn: psycopg.Connection = Depends(get_conn), data: bytes = Depends(read_upload)):
+    """The day's goods-received file (CSV in the request body)."""
+    return _import(RECEIPTS, request, principal, conn, data, LISTED_ONLY, filename, idempotency_key)
+
+
+@router.get("/imports")
+def list_imports(limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                 principal: Principal = Depends(PermissionRequired(Permission.IMPORTS_READ)),
+                 conn: psycopg.Connection = Depends(get_conn)):
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        rows = conn.execute("SELECT id, source_type, status, summary, created_by, created_at FROM import_batches "
+                            "WHERE store_id = %s ORDER BY created_at DESC, id DESC LIMIT %s OFFSET %s", (store, limit, offset)).fetchall()
+    keep = ("filename", "bytes", "mode", "created", "reversed", "unchanged", "quarantined", "lots_created", "undated_lots", "errors", "warnings")
+    return [{"batch_id": str(r["id"]), "source_type": r["source_type"], "status": r["status"], "created_by": as_text(r["created_by"]),
+             "created_at": r["created_at"].isoformat(), **{k: r["summary"][k] for k in keep if k in r["summary"]}} for r in rows]
+
+
+@router.get("/imports/{batch_id}/file")
+def import_file(batch_id: uuid.UUID, request: Request, principal: Principal = Depends(PermissionRequired(Permission.IMPORTS_READ)),
+                conn: psycopg.Connection = Depends(get_conn)):
+    """The original upload, exactly as received."""
+    store = require_store(principal)
+    storage = request.app.state.storage
+    if storage is None:
+        raise HTTPException(503, "file storage is not configured")
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = conn.execute("SELECT file_key, summary FROM import_batches WHERE store_id = %s AND id = %s", (store, batch_id)).fetchone()
+        if row is None or not row["file_key"]:
+            raise HTTPException(404, "no such import")
+        audit(conn, principal, "import.file_downloaded", "import_batch", str(batch_id))
+    try:
+        data = storage.get(principal.tenant_id, row["file_key"])
+    except StorageError:
+        raise HTTPException(404, "the original file is not available") from None
+    name = safe_filename(row["summary"].get("filename"))
+    return Response(data, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})

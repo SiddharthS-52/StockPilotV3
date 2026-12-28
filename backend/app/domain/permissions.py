@@ -27,6 +27,7 @@ class Permission(str, Enum):
     SALES_IMPORT = "sales:import"
     RECEIPTS_IMPORT = "receipts:import"
     INVOICES_IMPORT = "invoices:import"
+    IMPORTS_READ = "imports:read"
     INVOICES_POST = "invoices:post"
     ORDERS_PREPARE = "orders:prepare"
     ORDERS_PLACE = "orders:place"
@@ -42,7 +43,7 @@ class Permission(str, Enum):
 
 STAFF = {Permission.INVENTORY_READ, Permission.SCAN_RESOLVE, Permission.COUNTS_RECORD}
 MANAGER = STAFF | {
-    Permission.SALES_IMPORT, Permission.RECEIPTS_IMPORT, Permission.INVOICES_IMPORT, Permission.INVOICES_POST,
+    Permission.SALES_IMPORT, Permission.RECEIPTS_IMPORT, Permission.INVOICES_IMPORT, Permission.IMPORTS_READ, Permission.INVOICES_POST,
     Permission.ORDERS_PREPARE, Permission.ORDERS_PLACE, Permission.DISPOSITIONS_RECORD, Permission.PRICES_CHANGE,
     Permission.COSTS_CHANGE, Permission.CATALOG_MANAGE, Permission.ENTRIES_REVERSE, Permission.AUDIT_READ,
     Permission.TEAM_READ,
