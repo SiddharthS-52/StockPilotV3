@@ -17,6 +17,7 @@ from app.domain.ledger import Ledger
 from app.domain.sales_import import analyze_sales_file
 from app.domain.store_clock import ClockError, StoreClock, business_date, load_zone
 from tests.support.frames import frames_from_dataset
+from app.domain.legacy_names import neutralize_store
 from tests.support.legacy import legacy_logic, legacy_store, legacy_synth
 from tests.support.scenarios import TODAY as V2_TODAY, fresh_store
 
@@ -166,7 +167,7 @@ def test_results_do_not_depend_on_the_servers_time_zone():
 # ---------------------------------------------------------------- consequences for the engine and imports
 
 def _store():
-    return frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY)
+    return neutralize_store(frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY))
 
 
 def test_the_engine_requires_the_store_date_and_time():

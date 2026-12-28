@@ -104,7 +104,7 @@ class LotBook:
         """Dated, active lots in the shape the engine's expiry logic reads (`store['lots']`)."""
         rows = [{"lot_id": l.lot_id, "sku": l.sku, "received_date": l.received_on.isoformat(),
                  "best_before": l.best_before.isoformat(),
-                 "starting_units": int(l.units) if l.units == l.units.to_integral_value() else float(l.units),
+                 "starting_units": float(l.units),
                  "source_ref": l.source_ref or ""}
                 for l in self.lots() if l.best_before is not None]
         return pd.DataFrame(rows, columns=FRAME_COLUMNS)
@@ -113,7 +113,7 @@ class LotBook:
         """Open data-quality issues for stock that is received but has no expiry date."""
         return [{"issue_id": f"undated_lot:{l.lot_id}", "kind": "undated_lot", "sku": l.sku,
                  "description": f"{l.units} units of {l.sku} received {l.received_on} have no best-before date",
-                 "impact_cad": round(float(l.units * (l.unit_cost or 0)), 2), "action": "Enter best-before"}
+                 "impact": round(float(l.units * (l.unit_cost or 0)), 2), "action": "Enter best-before"}
                 for l in self.undated()]
 
 

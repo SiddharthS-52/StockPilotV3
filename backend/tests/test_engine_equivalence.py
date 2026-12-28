@@ -8,12 +8,13 @@ import pytest
 from app.domain import engine
 from tests.support.frames import frames_from_dataset, replicate
 from tests.support.legacy import legacy_logic, legacy_store, legacy_synth
+from tests.support.neutral import neutralize_report, neutralize_store
 from tests.support.scenarios import TODAY, assert_same_report, fresh_store, worked_store
 
 
 def both(store, as_of, **kw):
-    old = legacy_logic.analyze(store, as_of, **kw)   # oracle first, on the untouched input
-    new = engine.analyze(store, as_of, **kw)
+    old = neutralize_report(legacy_logic.analyze(store, as_of, **kw))   # oracle first, on the untouched input
+    new = engine.analyze(neutralize_store(store), as_of, **kw)
     assert_same_report(old, new)
     return new
 
@@ -72,10 +73,10 @@ def test_frame_builder_matches_sqlite_store_results(tmp_path):
     data = legacy_synth.dataset(TODAY)
     db = tmp_path / "s.sqlite3"
     legacy_store.import_store(data, db)
-    from_sqlite = legacy_logic.analyze(legacy_store.load(db), TODAY, now_hour=9)
+    from_sqlite = neutralize_report(legacy_logic.analyze(legacy_store.load(db), TODAY, now_hour=9))
     built = frames_from_dataset(data, TODAY)
     built["invoices"] = legacy_store.load(db)["invoices"]      # pending-invoice count only
-    from_builder = engine.analyze(built, TODAY, now_hour=9)
+    from_builder = engine.analyze(neutralize_store(built), TODAY, now_hour=9)
     for key in ("skus", "categories", "silent", "order_lines", "lots", "markdowns", "margins", "counts", "issues"):
         import pandas as pd
         pd.testing.assert_frame_equal(from_sqlite[key], from_builder[key], check_exact=True, check_dtype=False)
@@ -91,6 +92,6 @@ def test_replicated_builder_frames_are_identical_at_200_skus():
 def test_history_window_does_not_change_results():
     """Dropping movements older than ~95 days must not affect any output."""
     data = legacy_synth.dataset(TODAY)
-    full = engine.analyze(frames_from_dataset(data, TODAY), TODAY, now_hour=9)
-    short = engine.analyze(frames_from_dataset(data, TODAY, history_days=95), TODAY, now_hour=9)
+    full = engine.analyze(neutralize_store(frames_from_dataset(data, TODAY)), TODAY, now_hour=9)
+    short = engine.analyze(neutralize_store(frames_from_dataset(data, TODAY, history_days=95)), TODAY, now_hour=9)
     assert_same_report(full, short)

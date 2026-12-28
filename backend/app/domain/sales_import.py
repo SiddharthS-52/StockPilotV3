@@ -25,6 +25,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Iterable, Mapping
 
 from .ledger import Ledger, LedgerError
+from .legacy_names import pick
 
 LISTED_ONLY = "listed_only"
 FULL_STORE_DECLARED = "full_store_declared"
@@ -120,7 +121,7 @@ def analyze_sales_file(raw_rows: Iterable[Mapping], catalog: Iterable[str], *, o
             errors.append(f"row {number}: {day} is in the future (store date is {store_today})")
             continue
         units = _decimal(raw.get("units_sold"), "units_sold", number, errors, allow_zero=True, required=True)
-        price_raw = raw.get("unit_price_cad", raw.get("unit_price"))
+        price_raw = pick(raw, "unit_price")
         price = _decimal(price_raw, "unit_price", number, errors, allow_zero=False, required=False, places=4)
         if units is None:
             continue

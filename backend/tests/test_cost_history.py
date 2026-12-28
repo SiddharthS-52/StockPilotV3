@@ -14,6 +14,7 @@ from app.domain.lots import LotBook, record_receipt, reverse_receipt
 from app.domain.receipts_import import post_daily_receipts
 from app.domain.receiving import Invoice, InvoiceLine, PoLine, PurchaseOrder, post_invoice
 from tests.support.frames import frames_from_dataset
+from app.domain.legacy_names import neutralize_store
 from tests.support.legacy import legacy_store, legacy_synth
 from tests.support.scenarios import TODAY as V2_TODAY, fresh_store
 
@@ -217,7 +218,7 @@ def test_a_blocked_or_failed_invoice_changes_no_cost(world):
 
 
 def _csv(day, sku, units, cost):
-    return [{"date": day.isoformat(), "sku": sku, "units_received": units, "unit_cost_cad": cost}]
+    return [{"date": day.isoformat(), "sku": sku, "units_received": units, "unit_cost": cost}]
 
 
 def _file(world, rows, batch, **kw):
@@ -287,12 +288,12 @@ def test_price_history_follows_the_same_rules():
 # ---------------------------------------------------------------- costs reach the margin logic
 
 def test_a_recorded_cost_change_drives_the_engines_margin_proposals():
-    store = frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY)
+    store = neutralize_store(frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY))
     assert "CAN-001" not in set(engine.analyze(store, V2_TODAY, now_hour=9)["margins"].sku)
     costs = CostBook()
     costs.set("CAN-001", "3.00", effective_on=V2_TODAY, source_type="invoice", actor="owner")
     products = store["products"].copy()
-    products.loc[products.sku == "CAN-001", "unit_cost_cad"] = float(costs.current("CAN-001"))
+    products.loc[products.sku == "CAN-001", "unit_cost"] = float(costs.current("CAN-001"))
     store["products"] = products
     margins = engine.analyze(store, V2_TODAY, now_hour=9)["margins"]
-    assert margins.set_index("sku").loc["CAN-001", "unit_cost_cad"] == 3.0
+    assert margins.set_index("sku").loc["CAN-001", "unit_cost"] == 3.0

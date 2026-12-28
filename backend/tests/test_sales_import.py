@@ -20,7 +20,7 @@ CATALOG = [f"S{n:02d}" for n in range(1, 11)]
 
 
 def rows(day, skus, units=1, price="2.00"):
-    return [{"date": day.isoformat(), "sku": s, "units_sold": units, "unit_price_cad": price} for s in skus]
+    return [{"date": day.isoformat(), "sku": s, "units_sold": units, "unit_price": price} for s in skus]
 
 
 @pytest.fixture
@@ -41,7 +41,8 @@ def test_v2_marks_a_junk_sku_file_complete_the_bug_being_fixed(tmp_path):
     real = sorted(state["products"].sku)[:40]
     junk = [f"JUNK-{n}" for n in range(10)]
     day = V2_TODAY
-    frame = pd.DataFrame(rows(day, real, units=0) + rows(day, junk, units=1))     # zero rows: some demo SKUs are out of stock
+    frame = pd.DataFrame(rows(day, real, units=0) + rows(day, junk, units=1)).rename(          # zero rows: some demo SKUs are out of stock
+        columns={"unit_price": "unit_price_cad"})                                                 # V2 file format (still accepted)
     legacy_store.import_daily(sales=frame, path=db)
     assert legacy_store.load(db)["meta"]["last_completed_sales_day"] == day.isoformat()    # the bug
 
@@ -151,14 +152,14 @@ def test_filling_the_gap_advances_the_marker_through_the_later_days(importer):
 # ---------------------------------------------------------------- bad files change nothing
 
 @pytest.mark.parametrize("bad,message", [
-    ({"date": "2026-10-23", "sku": "", "units_sold": 1, "unit_price_cad": "2"}, "sku is empty"),
-    ({"date": "23/10/2026", "sku": "S01", "units_sold": 1, "unit_price_cad": "2"}, "YYYY-MM-DD"),
-    ({"date": "2026-10-22", "sku": "S01", "units_sold": 1, "unit_price_cad": "2"}, "not after the opening"),
-    ({"date": "2026-10-23", "sku": "S01", "units_sold": -1, "unit_price_cad": "2"}, "zero or more"),
-    ({"date": "2026-10-23", "sku": "S01", "units_sold": "abc", "unit_price_cad": "2"}, "must be a number"),
-    ({"date": "2026-10-23", "sku": "S01", "units_sold": 1.2345, "unit_price_cad": "2"}, "decimal places"),
-    ({"date": "2026-10-23", "sku": "S01", "units_sold": 1, "unit_price_cad": "0"}, "greater than zero"),
-    ({"date": "2026-10-23", "sku": "NOPE", "units_sold": 2, "unit_price_cad": ""}, "needs a unit_price"),
+    ({"date": "2026-10-23", "sku": "", "units_sold": 1, "unit_price": "2"}, "sku is empty"),
+    ({"date": "23/10/2026", "sku": "S01", "units_sold": 1, "unit_price": "2"}, "YYYY-MM-DD"),
+    ({"date": "2026-10-22", "sku": "S01", "units_sold": 1, "unit_price": "2"}, "not after the opening"),
+    ({"date": "2026-10-23", "sku": "S01", "units_sold": -1, "unit_price": "2"}, "zero or more"),
+    ({"date": "2026-10-23", "sku": "S01", "units_sold": "abc", "unit_price": "2"}, "must be a number"),
+    ({"date": "2026-10-23", "sku": "S01", "units_sold": 1.2345, "unit_price": "2"}, "decimal places"),
+    ({"date": "2026-10-23", "sku": "S01", "units_sold": 1, "unit_price": "0"}, "greater than zero"),
+    ({"date": "2026-10-23", "sku": "NOPE", "units_sold": 2, "unit_price": ""}, "needs a unit_price"),
 ])
 def test_structural_errors_reject_the_whole_file_and_change_nothing(importer, bad, message):
     before = importer.ledger.entries
@@ -175,8 +176,8 @@ def test_a_file_that_would_make_stock_negative_changes_nothing_including_complet
 
 
 def test_decimal_units_and_weighted_prices(importer):
-    two_rows = [{"date": D1.isoformat(), "sku": "S01", "units_sold": "1.500", "unit_price_cad": "2.00"},
-                {"date": D1.isoformat(), "sku": "S01", "units_sold": "0.500", "unit_price_cad": "4.00"}]
+    two_rows = [{"date": D1.isoformat(), "sku": "S01", "units_sold": "1.500", "unit_price": "2.00"},
+                {"date": D1.isoformat(), "sku": "S01", "units_sold": "0.500", "unit_price": "4.00"}]
     result = importer.post_file("B1", two_rows + rows(D1, CATALOG[1:]), store_today=STORE_TODAY)
     assert result.ok and result.report.warnings
     sale = [e for e in importer.ledger.entries if e.sku == "S01" and e.kind == "sale"][0]

@@ -16,6 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.domain import engine                                       # noqa: E402
+from app.domain.legacy_names import neutralize_store                # noqa: E402
 from tests.support.frames import frames_from_dataset, replicate    # noqa: E402
 from tests.support.legacy import legacy_logic, legacy_synth        # noqa: E402
 from tests.support.scenarios import TODAY                          # noqa: E402
@@ -45,8 +46,9 @@ def main() -> None:
             old_baseline = (TODAY - timedelta(days=args.aged_baseline_days)).isoformat()
             store["meta"] = {**store["meta"], "baseline_date": old_baseline, "last_completed_sales_day": (TODAY - timedelta(days=1)).isoformat()}
             store["baseline"] = store["baseline"].assign(date=old_baseline, closing_units=100_000)
+        neutral = neutralize_store(store)       # V2-named frames -> neutral names (not part of the timing)
         t1 = time.perf_counter()
-        engine.analyze(store, TODAY, now_hour=9)
+        engine.analyze(neutral, TODAY, now_hour=9)
         t2 = time.perf_counter()
         old = ""
         if n <= args.legacy_up_to:

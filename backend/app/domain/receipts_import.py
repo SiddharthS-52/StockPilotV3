@@ -1,6 +1,7 @@
 """Daily goods-received file (V2's `daily_purchases_example.csv`) with lot tracking (audit fix #3).
 
-Columns: date, sku, units_received, unit_cost_cad (optional), best_before (optional, new).
+Columns: date, sku, units_received, unit_cost (optional; V2's unit_cost_cad header still works),
+best_before (optional, new).
 Short-life SKUs get a lot for every row group. Rows without a best_before still post (the goods
 arrived) but create an UNDATED lot that shows up as an exception until a date is entered.
 Re-uploading a corrected file replaces earlier rows through ledger revisions (ADR 0003) and the
@@ -15,6 +16,7 @@ from typing import Iterable, Mapping
 
 from .cost_history import CostBook
 from .ledger import Ledger, LedgerError
+from .legacy_names import pick
 from .lots import Lot, LotBook
 from .sales_import import _decimal
 
@@ -69,7 +71,7 @@ def post_daily_receipts(ledger: Ledger, lots: LotBook, raw_rows: Iterable[Mappin
             errors.append(f"row {number}: {sku} is not in the catalogue; add the product mapping first")
             continue
         units = _decimal(raw.get("units_received"), "units_received", number, errors, allow_zero=True, required=True)
-        cost = _decimal(raw.get("unit_cost_cad", raw.get("unit_cost")), "unit_cost", number, errors,
+        cost = _decimal(pick(raw, "unit_cost"), "unit_cost", number, errors,
                         allow_zero=False, required=False, places=4)
         best_before = None
         text = raw.get("best_before")

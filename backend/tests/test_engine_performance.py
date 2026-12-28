@@ -12,13 +12,14 @@ from datetime import timedelta
 import pytest
 
 from app.domain import engine
+from app.domain.legacy_names import neutralize_store
 from scripts.benchmark_engine import build
 from tests.support.scenarios import TODAY
 
 
 def timed(store) -> float:
     start = time.perf_counter()
-    engine.analyze(store, TODAY, now_hour=9)
+    engine.analyze(neutralize_store(store), TODAY, now_hour=9)
     return time.perf_counter() - start
 
 

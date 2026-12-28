@@ -13,6 +13,7 @@ from app.domain.lots import LotBook, LotError, record_receipt, reverse_receipt
 from app.domain.receipts_import import post_daily_receipts
 from app.domain.receiving import Invoice, InvoiceLine, PoLine, PurchaseOrder, post_invoice
 from tests.support.frames import frames_from_dataset
+from app.domain.legacy_names import neutralize_store
 from tests.support.legacy import legacy_store, legacy_synth
 from tests.support.scenarios import TODAY as V2_TODAY, fresh_store
 
@@ -25,7 +26,7 @@ BB = date(2026, 10, 30)
 
 
 def rec(day, sku, units, cost="4.00", best_before=None):
-    row = {"date": day.isoformat(), "sku": sku, "units_received": units, "unit_cost_cad": cost}
+    row = {"date": day.isoformat(), "sku": sku, "units_received": units, "unit_cost": cost}
     if best_before is not None:
         row["best_before"] = best_before.isoformat()
     return row
@@ -77,7 +78,7 @@ def test_receipt_without_a_date_posts_stock_and_raises_a_visible_exception(world
     (lot,) = lots.undated()
     assert lots.to_frame().empty                                          # not usable for expiry maths yet
     (issue,) = lots.exceptions()
-    assert issue["kind"] == "undated_lot" and issue["sku"] == "MILK" and issue["impact_cad"] == 48.0
+    assert issue["kind"] == "undated_lot" and issue["sku"] == "MILK" and issue["impact"] == 48.0
 
 
 def test_a_category_that_does_not_track_dates_gets_no_lot(world):
@@ -274,7 +275,7 @@ def test_a_csv_received_lot_now_drives_the_engines_markdown_suggestions():
                                  catalog={"DAI-001": True}, opening_date=V2_TODAY - timedelta(days=1),
                                  store_today=V2_TODAY + timedelta(days=1), batch_id="B1")
     assert result.ok
-    store = frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY)
+    store = neutralize_store(frames_from_dataset(legacy_synth.dataset(V2_TODAY), V2_TODAY))
     store["lots"] = lots2.to_frame()                                       # what the engine reads
     report = engine.analyze(store, V2_TODAY, now_hour=9)
     suggestion = report["markdowns"][report["markdowns"].sku == "DAI-001"]
