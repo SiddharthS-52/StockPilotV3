@@ -28,6 +28,8 @@ What did **not** change on purpose, so that equivalence can be proven exactly: s
 
 - `app/domain/lots.py`, `app/domain/receipts_import.py` (audit fix #3): expiry lots for short-life stock. Dated receipts make dated lots; invoice and manual receiving require the date; a bulk daily receipts file without a date still posts the stock but creates an undated lot that shows up as an exception until a date is entered. Re-uploads void superseded lots instead of deleting them, and `LotBook.to_frame()` feeds the engine's expiry and markdown logic.
 
+- `app/domain/cost_history.py` (audit fix #4): append-only history of product cost (and price). The current cost is derived from events (old value, new value, source, effective date, actor, link to the receipt). A late-entered older invoice fixes history without overwriting a newer cost; re-uploading a file at the same cost is silent; reversing a receipt reverts the cost it set; an actor is mandatory.
+
 ## Tests
 
 ```bash

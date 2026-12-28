@@ -13,6 +13,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Iterable, Mapping
 
+from .cost_history import CostBook
 from .ledger import Ledger, LedgerError
 from .lots import Lot, LotBook
 from .sales_import import _decimal
@@ -28,6 +29,7 @@ class ReceiptsImportResult:
     ledger_summary: dict = field(default_factory=dict)
     lots_created: int = 0
     undated_lots: int = 0
+    cost_events: int = 0
 
 
 def _scope(day: date, sku: str) -> str:
@@ -36,8 +38,13 @@ def _scope(day: date, sku: str) -> str:
 
 def post_daily_receipts(ledger: Ledger, lots: LotBook, raw_rows: Iterable[Mapping], *,
                         catalog: Mapping[str, bool], opening_date: date, store_today: date,
-                        batch_id: str) -> ReceiptsImportResult:
-    """`catalog` maps every store SKU to whether its category tracks dates."""
+                        batch_id: str, costs: CostBook | None = None, actor: str = "") -> ReceiptsImportResult:
+    """`catalog` maps every store SKU to whether its category tracks dates.
+
+    When `costs` is given, the cost on each receipt becomes the product cost (with `actor` on record).
+    """
+    if costs is not None and not actor.strip():
+        raise ValueError("an actor is required when product costs are updated")
     errors: list[str] = []
     warnings: list[str] = []
     groups: dict[tuple[date, str], dict] = {}
@@ -106,10 +113,14 @@ def post_daily_receipts(ledger: Ledger, lots: LotBook, raw_rows: Iterable[Mappin
     except LedgerError as exc:
         return ReceiptsImportResult(False, (str(exc),), tuple(warnings))
 
-    created = undated = 0
+    created = undated = cost_events = 0
     for (day, sku), g in sorted(groups.items()):
         scope = _scope(day, sku)
         live = ledger.effective(scope)
+        if costs is not None and live is not None and live.unit_cost is not None:
+            event = costs.set(sku, live.unit_cost, effective_on=day, source_type="receipt_import", actor=actor,
+                              source_ref=batch_id, ledger_entry_id=live.entry_id, note="daily receipts file")
+            cost_events += event is not None
         for entry in ledger.scope_entries(scope):          # lots of superseded entries are voided
             if live is None or entry.entry_id != live.entry_id:
                 lots.void_for_entry(entry.entry_id, f"superseded by batch {batch_id}")
@@ -125,4 +136,4 @@ def post_daily_receipts(ledger: Ledger, lots: LotBook, raw_rows: Iterable[Mappin
                              live.unit_cost, SOURCE_TYPE, batch_id, live.entry_id))
                 created += 1
                 undated += best_before is None
-    return ReceiptsImportResult(True, (), tuple(warnings), summary, created, undated)
+    return ReceiptsImportResult(True, (), tuple(warnings), summary, created, undated, cost_events)

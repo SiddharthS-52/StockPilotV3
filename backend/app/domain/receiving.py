@@ -21,6 +21,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Collection, Iterable, Mapping
 
+from .cost_history import CostBook, ValueEvent
 from .ledger import Ledger, LedgerError
 from .lots import Lot, LotBook
 
@@ -238,12 +239,14 @@ class PostResult:
     entry_ids: tuple[int, ...] = ()
     po_after: PurchaseOrder | None = None
     errors: tuple[str, ...] = ()
+    cost_events: tuple[ValueEvent, ...] = ()
 
 
 def post_invoice(ledger: Ledger, invoice: Invoice, po: PurchaseOrder | None, *,
                  acknowledged: Iterable[tuple[str, str | None]] = (), tolerances: Tolerances = Tolerances(),
                  known_costs: Mapping[str, Decimal] | None = None, close_short: bool = False,
-                 dated_skus: Collection[str] = (), lots: LotBook | None = None) -> PostResult:
+                 dated_skus: Collection[str] = (), lots: LotBook | None = None,
+                 costs: CostBook | None = None, actor: str = "") -> PostResult:
     """Receive the confirmed quantities into stock, all lines or none.
 
     Nothing is posted while an error or an unacknowledged `needs_ack` finding remains. Billed
@@ -251,6 +254,10 @@ def post_invoice(ledger: Ledger, invoice: Invoice, po: PurchaseOrder | None, *,
     """
     if dated_skus and lots is None:
         raise ValueError("a LotBook is required when some SKUs track best-before dates")
+    if costs is not None and not actor.strip():
+        raise ValueError("an actor is required when product costs are updated")
+    if known_costs is None and costs is not None:
+        known_costs = costs.current_values()                  # price jumps are judged against the recorded cost
     report = reconcile(invoice, po, tolerances, known_costs=known_costs, close_short=close_short,
                        dated_skus=dated_skus)
     blockers = report.blockers(acknowledged)
@@ -275,6 +282,14 @@ def post_invoice(ledger: Ledger, invoice: Invoice, po: PurchaseOrder | None, *,
         if line.sku in dated_skus:
             lots.add(Lot(f"LOT-{line.line_id}", line.sku, invoice.invoice_date, line.best_before, line.qty_received,
                          line.unit_cost, "invoice", line.line_id, entry.entry_id))
+    cost_events = []
+    if costs is not None:                                      # the received cost becomes the product cost, on record
+        for line, entry in zip(received_lines, entries):
+            event = costs.set(line.sku, line.unit_cost, effective_on=invoice.invoice_date, source_type="invoice",
+                              actor=actor, source_ref=line.line_id, ledger_entry_id=entry.entry_id,
+                              note=f"Invoice {invoice.invoice_no}")
+            if event is not None:
+                cost_events.append(event)
     po_after = None
     if po is not None:
         received = {}
@@ -283,4 +298,4 @@ def post_invoice(ledger: Ledger, invoice: Invoice, po: PurchaseOrder | None, *,
         po_after = PurchaseOrder(po.order_id, po.supplier_id, report.status_after or po.status, tuple(
             PoLine(pl.sku, pl.qty_ordered, pl.qty_received + received.get(pl.sku, Decimal(0)), pl.unit_cost)
             for pl in po.lines))
-    return PostResult(True, report, (), tuple(e.entry_id for e in entries), po_after)
+    return PostResult(True, report, (), tuple(e.entry_id for e in entries), po_after, (), tuple(cost_events))

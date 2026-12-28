@@ -23,6 +23,7 @@ from decimal import Decimal
 
 import pandas as pd
 
+from .cost_history import CostBook
 from .ledger import Entry, Ledger
 
 FRAME_COLUMNS = ["lot_id", "sku", "received_date", "best_before", "starting_units", "source_ref"]
@@ -144,8 +145,13 @@ def record_receipt(ledger: Ledger, lots: LotBook, *, sku: str, on: date, units, 
     return entry, lot
 
 
-def reverse_receipt(ledger: Ledger, lots: LotBook, entry_id: int, *, reason: str) -> Entry:
-    """Undo a receipt (ledger reversal) and void the lots it created."""
+def reverse_receipt(ledger: Ledger, lots: LotBook, entry_id: int, *, reason: str,
+                    costs: CostBook | None = None, actor: str = "") -> Entry:
+    """Undo a receipt (ledger reversal), void its lots and revert the cost changes it caused."""
+    if costs is not None and not actor.strip():
+        raise ValueError("an actor is required when product costs are reverted")
     reversal = ledger.reverse(entry_id, reason=reason)
     lots.void_for_entry(entry_id, f"receipt reversed: {reason}")
+    if costs is not None:
+        costs.revert_for_entry(entry_id, actor=actor, reason=f"receipt reversed: {reason}")
     return reversal
