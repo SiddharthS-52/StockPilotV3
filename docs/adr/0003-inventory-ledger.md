@@ -1,6 +1,6 @@
 # ADR 0003 — Append-only inventory ledger, import batches and corrections
 
-- **Status:** proposed, awaiting your approval (plan step 1.1). Open decisions are in section 8.
+- **Status:** accepted on 2026-12-28 (plan step 1.1). Decisions Q1–Q5 in section 8 were approved as recommended.
 - **Date:** 2026-12-28
 - **Reference model:** `backend/app/domain/ledger.py`, with 19 tests in `backend/tests/test_ledger_model.py` that execute every example below and compare behaviour with V2.
 
@@ -153,9 +153,9 @@ V2 already overwrote earlier values, so migrated rows start at revision 1 with n
 5. No ledger row changed: compare against a rolling hash chain or the append-only trigger's audit counter.
 6. Counts flagged for review are visible to the owner.
 
-## 8. Decisions I need from you
+## 8. Decisions (all approved as recommended, 2026-12-28)
 
-| ID | Question | My recommendation |
+| ID | Question | Decision |
 |---|---|---|
 | Q1 | Should a **complete-day** POS file treat SKUs it omits as zero (cancelling an earlier sale)? This changes V2 behaviour. Needs the exact SKU-set check from audit fix 1.2 to detect a complete file | **Yes** |
 | Q2 | Who may reverse an entry? | Owner and manager; staff cannot. Reversing something older than 7 days, or above a value tolerance, goes through the approval workflow (blueprint: "adjusting inventory outside tolerance needs approval") |
