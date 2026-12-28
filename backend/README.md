@@ -20,6 +20,11 @@ What changed: one group-by pass instead of per-SKU DataFrame filters, dict looku
 
 What did **not** change on purpose, so that equivalence can be proven exactly: server-local `date.today()` default, `CA$` in `money()`, integer units, `*_cad` column names. Each is fixed in its own later Phase 1 step with its own regression test.
 
+## Other domain modules
+
+- `app/domain/ledger.py`: reference model of the append-only inventory ledger (ADR 0003).
+- `app/domain/sales_import.py`: daily sales file validation and posting (audit fix #1). A day is complete only if the file lists every catalogue SKU (unknown SKUs never count) or the uploader declares it a full-store file, the day has ended, and every earlier day is complete too.
+
 ## Tests
 
 ```bash

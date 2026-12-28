@@ -111,15 +111,17 @@ Sales: MILK 4 on 23 Oct, 3 on 24 Oct (stock 13 at end of 24 Oct). The owner coun
 - Had the backdated entry made any later day negative (for example a sale on 23 Oct that leaves 24 Oct at -1), the whole post is **rejected** and nothing is saved.
 - An entry dated before the opening balance is rejected.
 
-### Example 4 — complete-day file (needs your decision Q1)
-A full-store POS file for 23 Oct that no longer lists EGGS means EGGS sold 0 that day. Under the new rule the earlier EGGS sale is reversed. A *partial* file only touches the SKUs it lists (V2 behaviour).
+### Example 4 — full-store file (decision Q1, clarified in step 1.2)
+A *partial* file only touches the SKUs it lists (V2 behaviour). A file the uploader **declares to be the whole store for those days** treats every SKU it does not list as sold zero, so an earlier EGGS sale that the corrected file omits is reversed. The declaration is explicit (`full_store_declared`), because the alternative, inferring it, is what V2 got wrong.
+
+*Clarification added 2026-12-28 while implementing step 1.2:* Q1 as originally worded ("a complete-day file treats omitted SKUs as zero") was contradictory, because a file that lists every catalogue SKU omits none. The approved intent is kept and made precise: a day is *complete* either when the file lists every catalogue SKU including zero-sales rows (`listed_only`, the default, V2's intent made exact), or when the uploader declares the file covers the whole store (`full_store_declared`, omitted SKUs = zero). An unfinished day is never complete. Rules and tests: `backend/app/domain/sales_import.py`, `backend/tests/test_sales_import.py`.
 
 ## 5. What changes from V2 and what does not
 
 | | V2 | V3 |
 |---|---|---|
 | Re-upload of a day | Overwrites rows present in the file | Compared per scope; unchanged = no-op, changed = reverse + next revision |
-| SKU missing from a corrected complete-day file | Old row stays | Treated as zero (Q1) |
+| SKU missing from a corrected file declared full-store | Old row stays | Treated as zero (Q1); a partial file still leaves unlisted SKUs alone |
 | Count expected stock | All movements, any date | Balance on the counted day |
 | Backdated entry vs earlier counts | Warning in a README | Count flagged for review |
 | Undo a receipt, disposal or count | Not possible | Reversing entry (permissions in Q2) |
@@ -157,7 +159,7 @@ V2 already overwrote earlier values, so migrated rows start at revision 1 with n
 
 | ID | Question | Decision |
 |---|---|---|
-| Q1 | Should a **complete-day** POS file treat SKUs it omits as zero (cancelling an earlier sale)? This changes V2 behaviour. Needs the exact SKU-set check from audit fix 1.2 to detect a complete file | **Yes** |
+| Q1 | Should a **full-store** POS file treat SKUs it omits as zero (cancelling an earlier sale)? This changes V2 behaviour. *(Refined in step 1.2: the file must be exact-listed or explicitly declared full-store, see Example 4.)* | **Yes** |
 | Q2 | Who may reverse an entry? | Owner and manager; staff cannot. Reversing something older than 7 days, or above a value tolerance, goes through the approval workflow (blueprint: "adjusting inventory outside tolerance needs approval") |
 | Q3 | How far back may entries be backdated? | Owner: to the opening date. Manager: 30 days. Staff: today and yesterday. All configurable per tenant |
 | Q4 | Period close (a "locked through" date after month-end)? | Defer. Reserve a nullable `closed_through` column on stores; no behaviour yet |

@@ -6,7 +6,7 @@ Last updated: 2026-12-28
 |---|---|---|
 | 1.9 | Vectorise `analyze()` (done first, see plan) | **Done.** `backend/app/domain/engine.py`; results identical to V2 (exact comparison, 11 equivalence tests); 10,000 SKUs in about 1.4 s vs. V2 ~43 s at 1,000. Details in `backend/README.md` |
 | 1.1 | Ledger redesign ADR (append-only, import batches, reversals) | **Done.** ADR 0003 accepted 2026-12-28 with Q1-Q5 approved as recommended (`docs/adr/0003-inventory-ledger.md`); tested reference model `backend/app/domain/ledger.py` (19 tests, V2-comparison included) |
-| 1.2 | Fix audit #1: exact SKU-set validation for "complete sales day" (also enables ADR 0003 Q1: complete-day files treat omitted SKUs as zero) | Next |
+| 1.2 | Fix audit #1: exact SKU-set validation for "complete sales day" (also enables ADR 0003 Q1: complete-day files treat omitted SKUs as zero) | **Done.** `backend/app/domain/sales_import.py`, 27 tests incl. proof that V2 marks a junk-SKU file complete. Also fixes two adjacent defects: today's unfinished day was treated as complete, and a missing day was treated as zero sales (the "last complete day" marker now stops at the first gap). Q1 wording clarified in ADR 0003 |
 | 1.3 | Fix audit #2: PO/invoice reconciliation | Not started |
 | 1.4 | Fix audit #3: lot creation on every receipt path | Not started |
 | 1.5 | Fix audit #4: cost history events | Not started |
