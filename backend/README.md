@@ -18,7 +18,7 @@ Measured with `python scripts/benchmark_engine.py 200 500 1000 5000 10000 --lega
 
 What changed: one group-by pass instead of per-SKU DataFrame filters, dict lookups instead of per-row `.loc`, a supplier-schedule cache, and a date window on movements (only the last 90 days before the last complete sales day, plus everything after the stock baseline, can influence a result).
 
-What did **not** change on purpose, so that equivalence can be proven exactly: server-local `date.today()` default, `CA$` in `money()`, integer units, `*_cad` column names. Each is fixed in its own later Phase 1 step with its own regression test.
+What did **not** change on purpose, so that equivalence can be proven exactly: `CA$` in `money()`, integer units, `*_cad` column names (step 1.7). The server-local `date.today()` default was removed in step 1.6.
 
 ## Other domain modules
 
@@ -29,6 +29,8 @@ What did **not** change on purpose, so that equivalence can be proven exactly: s
 - `app/domain/lots.py`, `app/domain/receipts_import.py` (audit fix #3): expiry lots for short-life stock. Dated receipts make dated lots; invoice and manual receiving require the date; a bulk daily receipts file without a date still posts the stock but creates an undated lot that shows up as an exception until a date is entered. Re-uploads void superseded lots instead of deleting them, and `LotBook.to_frame()` feeds the engine's expiry and markdown logic.
 
 - `app/domain/cost_history.py` (audit fix #4): append-only history of product cost (and price). The current cost is derived from events (old value, new value, source, effective date, actor, link to the receipt). A late-entered older invoice fixes history without overwriting a newer cost; re-uploading a file at the same cost is silent; reversing a receipt reverts the cost it set; an actor is mandatory.
+
+- `app/domain/store_clock.py` (audit fix #5, ADR 0004): the store's own clock. Explicit IANA time zone, timezone-aware instants only, business date with optional rollover, `engine.analyze_now(store, clock)`. No domain code may read the server clock; a test scans for it.
 
 ## Tests
 

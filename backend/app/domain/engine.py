@@ -11,8 +11,9 @@ tests/test_engine_equivalence.py against the unmodified V2 code, using:
   everything after the stock baseline, can influence the result).
 
 Behaviour that is deliberately unchanged for now (fixed in later Phase 1 steps, each with its
-own regression test): server-local `date.today()` default, `CA$` in `money()`, integer units,
-the "complete sales day" rule that lives in the store layer.
+own regression test): `CA$` in `money()` and integer units. The server-local `date.today()`
+default is gone (step 1.6): the store date and time must be passed in, normally from a
+`StoreClock` via `analyze_now`.
 """
 from __future__ import annotations
 
@@ -45,12 +46,11 @@ def money(value):
 
 # --------------------------------------------------------------------------- stock
 
-def daily_stock(frame: dict, as_of: date | None = None):
+def daily_stock(frame: dict, as_of: date):
     meta = frame['meta']
     cutoff = meta.get('baseline_date')
     if not cutoff:
         raise ValueError('Store not onboarded.')
-    as_of = as_of or date.today()
     p = frame['products'].copy()
     initial = frame['baseline'].set_index('sku')['closing_units'].astype(int)
     moves = frame['movements']
@@ -121,8 +121,9 @@ def next_delivery(supplier: dict, category_lead: int, as_of: date, now_hour: int
 
 # --------------------------------------------------------------------------- analysis
 
-def analyze(store: dict, as_of: date | None = None, now_hour: int = 9, now_minute: int = 0):
-    as_of = as_of or date.today()
+def analyze(store: dict, as_of: date, now_hour: int, now_minute: int = 0):
+    """`as_of` is the store's business date and `now_hour`/`now_minute` its wall-clock time (supplier
+    order cut-offs compare with them). Use `analyze_now` to take both from a StoreClock."""
     baseline = store['meta'].get('baseline_date')
     if not baseline:
         raise ValueError('Store not onboarded.')
@@ -307,6 +308,12 @@ def analyze(store: dict, as_of: date | None = None, now_hour: int = 9, now_minut
             'data_score': quality['score'],
         }
     }
+
+
+def analyze_now(store: dict, clock) -> dict:
+    """Analyse as of this moment in the store's own time zone."""
+    moment = clock.moment()
+    return analyze(store, moment.day, moment.hour, moment.minute)
 
 
 def build_order_lines(skus, store, as_of):
