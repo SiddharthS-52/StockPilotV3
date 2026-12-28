@@ -52,8 +52,8 @@ def test_the_synthetic_data_generator_is_standalone():
 
 @pytest.mark.parametrize("module", ["sqlite3", "streamlit", "openai", "requests", "fitz", "pymupdf"])
 def test_no_backend_code_imports_a_web_ai_or_network_library_or_sqlite(module):
-    users = [str(p.relative_to(APP)) for p in APP.rglob("*.py") if any(m == module for m, _, _ in imports(p))]
-    assert users == []
+    users = [str(p.relative_to(APP)).replace("\\", "/") for p in APP.rglob("*.py") if any(m == module for m, _, _ in imports(p))]
+    assert users == (["persistence/v2_migration.py"] if module == "sqlite3" else [])      # the one reader of V2's SQLite files (step 2.6)
 
 
 @pytest.mark.parametrize("module", ["fastapi", "starlette", "jwt", "httpx", "pydantic"])

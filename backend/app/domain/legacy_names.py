@@ -13,7 +13,7 @@ import pandas as pd
 
 LEGACY_TO_NEUTRAL: dict[str, str] = {
     # inputs
-    "unit_price_cad": "unit_price", "unit_cost_cad": "unit_cost",
+    "unit_price_cad": "unit_price", "unit_cost_cad": "unit_cost", "new_price_cad": "new_price",
     "last_case_cost_cad": "last_case_cost", "minimum_order_cad": "minimum_order", "old_cost_cad": "old_cost",
     # engine outputs
     "suggested_order_cost_cad": "suggested_order_cost", "inventory_value_cad": "inventory_value",
