@@ -24,6 +24,7 @@ What did **not** change on purpose, so that equivalence can be proven exactly: s
 
 - `app/domain/ledger.py`: reference model of the append-only inventory ledger (ADR 0003).
 - `app/domain/sales_import.py`: daily sales file validation and posting (audit fix #1). A day is complete only if the file lists every catalogue SKU (unknown SKUs never count) or the uploader declares it a full-store file, the day has ended, and every earlier day is complete too.
+- `app/domain/receiving.py`: purchase-order / invoice reconciliation (audit fix #2). Compares ordered, billed and physically received quantities and prices; findings are `error` (cannot post), `needs_ack` (over-receipt, unordered item, price change over 10%: a person must acknowledge it), `warning` (short shipment with its value, small price change, no order linked) or `info`. Only received quantities change stock, and a receipt posts all lines or none.
 
 ## Tests
 

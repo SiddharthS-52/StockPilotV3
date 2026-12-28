@@ -51,6 +51,7 @@ class Entry:
     reverses: int | None = None   # entry_id this entry cancels
     affects_stock: bool = True
     note: str = ""
+    source_ref: str | None = None  # invoice line, count id, ...
 
 
 @dataclass(frozen=True)
@@ -69,6 +70,7 @@ class Ledger:
         self._opening: dict[str, date] = {}
         self._counts: list[Count] = []
         self._seq = 0
+        self._next_id = 0
 
     # ------------------------------------------------------------------ reads
     @property
@@ -117,10 +119,27 @@ class Ledger:
         return entry
 
     def post(self, sku: str, on: date, kind: str, units, *, source_type: str, unit_price=None,
-             unit_cost=None, batch_id: str | None = None, note: str = "") -> Entry:
+             unit_cost=None, batch_id: str | None = None, note: str = "", source_ref: str | None = None) -> Entry:
         """Append one stock-affecting entry (invoice line, disposition, manual adjustment...)."""
-        return self._append_all([self._entry_for(sku, on, kind, units, source_type, unit_price, unit_cost,
-                                                 batch_id, None, 1, note)])[0]
+        return self.post_many([dict(sku=sku, on=on, kind=kind, units=units, source_type=source_type,
+                                    unit_price=unit_price, unit_cost=unit_cost, batch_id=batch_id, note=note,
+                                    source_ref=source_ref)])[0]
+
+    def post_many(self, specs: list[dict]) -> list[Entry]:
+        """Append several stock entries as ONE atomic unit: all are written or none are.
+
+        Each spec: sku, on, kind, units, source_type and optionally unit_price, unit_cost,
+        batch_id, note, source_ref. The non-negative-stock rule is checked on the combined result.
+        """
+        seq0, id0 = self._seq, self._next_id
+        try:
+            entries = [self._entry_for(sp["sku"], sp["on"], sp["kind"], sp["units"], sp["source_type"],
+                                       sp.get("unit_price"), sp.get("unit_cost"), sp.get("batch_id"), None, 1,
+                                       sp.get("note", ""), sp.get("source_ref")) for sp in specs]
+            return self._append_all(entries)
+        except LedgerError:
+            self._seq, self._next_id = seq0, id0
+            raise
 
     def post_history(self, sku: str, on: date, kind: str, units, *, unit_price=None, unit_cost=None) -> Entry:
         """Pre-opening movements kept for demand analysis only; they never change stock."""
@@ -177,7 +196,7 @@ class Ledger:
         new_entries: list[Entry] = []
         summary = {"created": 0, "reversed": 0, "unchanged": 0}
         seq = self._seq
-        next_id = len(self._entries)
+        next_id = self._next_id
         pending: list[Entry] = []
         for (on, sku), (qty, price) in sorted(wanted.items()):
             scope = f"{source_type}:{on.isoformat()}:{sku}:{kind}"
@@ -253,22 +272,24 @@ class Ledger:
 
     def _new(self, **fields) -> Entry:
         self._seq += 1
-        base = dict(entry_id=len(self._entries), seq=self._seq, unit_price=None, unit_cost=None)
+        base = dict(entry_id=self._next_id, seq=self._seq, unit_price=None, unit_cost=None)
+        self._next_id += 1
         base.update(fields)
         return Entry(**base)
 
-    def _entry_for(self, sku, on, kind, units, source_type, unit_price, unit_cost, batch_id, scope, revision, note):
+    def _entry_for(self, sku, on, kind, units, source_type, unit_price, unit_cost, batch_id, scope, revision, note,
+                   source_ref=None):
         return self._new(sku=sku, occurred_on=on, kind=kind, delta=self._signed(kind, units),
                          source_type=source_type, unit_price=_opt(unit_price), unit_cost=_opt(unit_cost),
-                         batch_id=batch_id, scope_key=scope, revision=revision, note=note)
+                         batch_id=batch_id, scope_key=scope, revision=revision, note=note, source_ref=source_ref)
 
     def _append_all(self, entries: list[Entry], opening_override: dict[str, date] | None = None) -> list[Entry]:
         # _new() already advanced the sequence; roll it back if validation fails
-        start_seq = self._seq - len(entries)
+        start_seq, start_id = self._seq - len(entries), self._next_id - len(entries)
         try:
             self._commit(entries, opening_override)
         except LedgerError:
-            self._seq = start_seq
+            self._seq, self._next_id = start_seq, start_id
             raise
         return entries
 
@@ -295,6 +316,7 @@ class Ledger:
         self._opening = opening
         # keep sequence consistent with the highest entry written
         self._seq = max(self._seq, max(e.seq for e in entries))
+        self._next_id = max(self._next_id, max(e.entry_id for e in entries) + 1)
 
 
 def _opt(value) -> Decimal | None:
