@@ -1,0 +1,33 @@
+# StockPilot V3 backend
+
+Currently only the pure business-logic layer (`app/domain/`). The API, database, workflow and AI layers arrive in later phases (see `../V3_BUILD_PLAN.md`).
+
+## `app/domain/engine.py` (plan step 1.9)
+
+A faster version of V2's `legacy_v2/stockpilot/logic.py` that returns **identical results**.
+
+| SKUs | V2 engine | This engine |
+|---:|---:|---:|
+| 200 | 0.79 s | 0.05 s |
+| 500 | 4.3 s | 0.10 s |
+| 1,000 | 14.4 s (43 s with full history) | 0.16 s |
+| 5,000 | est. tens of minutes | 0.72 s |
+| 10,000 | est. hours | 1.4 s (2.5 s with a 60-day-old stock baseline) |
+
+Measured with `python scripts/benchmark_engine.py 200 500 1000 5000 10000 --legacy-up-to 1000` on a developer laptop using synthetic data (the 50-SKU store replicated). Real stores will differ; re-run on pilot data.
+
+What changed: one group-by pass instead of per-SKU DataFrame filters, dict lookups instead of per-row `.loc`, a supplier-schedule cache, and a date window on movements (only the last 90 days before the last complete sales day, plus everything after the stock baseline, can influence a result).
+
+What did **not** change on purpose, so that equivalence can be proven exactly: server-local `date.today()` default, `CA$` in `money()`, integer units, `*_cad` column names. Each is fixed in its own later Phase 1 step with its own regression test.
+
+## Tests
+
+```bash
+python -m pip install -r requirements-dev.txt
+python -m pytest
+```
+
+- `tests/test_engine_equivalence.py` runs V2's engine (the oracle, imported from `../legacy_v2`) and this engine on the same data and requires every output table and summary value to match **exactly**: the demo store, four worked stores (daily POS files, posted invoices including a late dairy delivery, placed orders, physical counts, lot-specific disposals, price and policy edits) at several as-of days and cut-off times, a V1-style store with no suppliers, and a 200-SKU store.
+- `tests/test_engine_performance.py` keeps catalogue sizes of 5,000 and 10,000 SKUs within seconds.
+
+The equivalence tests were mutation-checked: deliberately breaking the velocity blend, the lot received-date rule, explicit lot removal, the 14-day cost window and the supplier schedule cache each makes them fail.

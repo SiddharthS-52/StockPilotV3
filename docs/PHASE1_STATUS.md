@@ -1,0 +1,21 @@
+# Phase 1 status — stabilise and extract the V2 engine
+
+Last updated: 2026-12-28
+
+| Step | Item | Status |
+|---|---|---|
+| 1.9 | Vectorise `analyze()` (done first, see plan) | **Done.** `backend/app/domain/engine.py`; results identical to V2 (exact comparison, 11 equivalence tests); 10,000 SKUs in about 1.4 s vs. V2 ~43 s at 1,000. Details in `backend/README.md` |
+| 1.1 | Ledger redesign ADR (append-only, import batches, reversals) | Not started |
+| 1.2 | Fix audit #1: exact SKU-set validation for "complete sales day" | Not started |
+| 1.3 | Fix audit #2: PO/invoice reconciliation | Not started |
+| 1.4 | Fix audit #3: lot creation on every receipt path | Not started |
+| 1.5 | Fix audit #4: cost history events | Not started |
+| 1.6 | Fix audit #5: store-aware dates | Not started |
+| 1.7 | Decimal quantities and neutral currency names (D3, D9) | Not started |
+| 1.8 | Extract the rest of the domain (ledger, calendar, documents) and repository interfaces | Started: engine extracted; store logic not yet |
+| 1.10 | Replace PyMuPDF (AGPL); move barcode decoding to the browser | Not started |
+
+## Notes
+
+- The new engine reads only a window of history (90 days before the last complete sales day plus everything after the stock baseline). Repositories in Phase 2 should fetch just that window instead of the full movement history.
+- Equivalence is the safety net for the refactor. The engine keeps V2's current quirks until the step that fixes each one, so every behaviour change shows up as a deliberate test change rather than hiding inside a performance change.
