@@ -10,7 +10,7 @@ import uuid
 import pytest
 
 from app.api.deps import Authenticated, PermissionRequired
-from app.api.routes import PUBLIC_ROUTES, router
+from app.api.routes import PUBLIC_ROUTES, SECRET_ROUTES, router
 from app.domain.permissions import Permission, Role, can
 from app.persistence import provision
 from app.persistence.db import connect
@@ -26,6 +26,7 @@ EXPECTED = {
     ("DELETE", "/team/members/{membership_id}"): OWNER_ONLY,
     ("POST", "/imports/sales"): MANAGERS, ("POST", "/imports/receipts"): MANAGERS,
     ("GET", "/imports"): MANAGERS, ("GET", "/imports/{batch_id}/file"): MANAGERS,
+    ("GET", "/jobs"): MANAGERS, ("GET", "/jobs/{job_id}"): MANAGERS, ("POST", "/jobs/{job_id}/retry"): MANAGERS,
 }
 AUTH_ONLY = {("GET", "/me"), ("POST", "/invitations/accept")}
 
@@ -47,19 +48,19 @@ def declared(route):
 
 
 def send(client, method, path, headers=None):
-    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY)
+    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY).replace("{job_id}", "999999999")
     body = {"json": {}} if method in ("POST", "PATCH") else {}
     return client.request(method, url, headers=headers or {}, **body)
 
 
 def test_every_endpoint_declares_exactly_one_permission_or_is_explicitly_public_or_auth_only():
-    undeclared = [(m, p) for m, p, r in endpoints() if declared(r)[0] == "missing" and (m, p) not in PUBLIC_ROUTES]
+    undeclared = [(m, p) for m, p, r in endpoints() if declared(r)[0] == "missing" and (m, p) not in PUBLIC_ROUTES | SECRET_ROUTES]
     assert undeclared == [], f"endpoints with no permission: {undeclared}"
-    assert not [(m, p) for m, p, r in endpoints() if declared(r)[0] != "missing" and (m, p) in PUBLIC_ROUTES]
+    assert not [(m, p) for m, p, r in endpoints() if declared(r)[0] != "missing" and (m, p) in PUBLIC_ROUTES | SECRET_ROUTES]
 
 
 def test_the_written_matrix_covers_every_endpoint_and_agrees_with_the_code():
-    found = {(m, p): declared(r) for m, p, r in endpoints() if (m, p) not in PUBLIC_ROUTES}
+    found = {(m, p): declared(r) for m, p, r in endpoints() if (m, p) not in PUBLIC_ROUTES | SECRET_ROUTES}
     assert set(found) == set(EXPECTED) | AUTH_ONLY, "update EXPECTED when an endpoint is added or removed"
     for key, (kind, permission) in found.items():
         if kind == "permission":
@@ -102,6 +103,7 @@ def test_an_expired_token_is_refused_even_for_the_owner(client, org_a, method, p
 def test_the_public_endpoint_needs_nothing_and_everything_else_is_not_public(client):
     assert client.get("/health").json() == {"ok": True}
     assert PUBLIC_ROUTES == {("GET", "/health")}
+    assert SECRET_ROUTES == {("GET", "/internal/jobs/drain")}                           # a secret, not a person: tested in test_jobs_api.py
 
 
 def test_a_role_change_takes_effect_on_the_next_request(client, org_a, database):

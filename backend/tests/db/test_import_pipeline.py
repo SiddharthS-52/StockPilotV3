@@ -62,7 +62,8 @@ class World:
 
     def sql(self, query, *params):
         with connect(self.urls["admin"]) as c:
-            return c.execute(query, params).fetchall()
+            cur = c.execute(query, params)
+            return cur.fetchall() if cur.description else []
 
     def entries(self):
         return self.sql("SELECT count(*) AS n FROM ledger_entries WHERE store_id = %s", self.store)[0]["n"]

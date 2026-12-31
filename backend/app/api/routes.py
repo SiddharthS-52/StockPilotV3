@@ -3,6 +3,7 @@ user (`Authenticated`), or is listed in PUBLIC_ROUTES. tests/api/test_permission
 from __future__ import annotations
 
 import hashlib
+import hmac
 import re
 import secrets
 import uuid
@@ -18,13 +19,15 @@ from ..domain.barcodes import resolve_scan
 from ..domain.csv_upload import MAX_BYTES
 from ..domain.permissions import Permission, PermissionDenied, Role
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY
-from ..persistence.db import tenant_tx, user_tx
+from ..persistence.db import connect, tenant_tx, user_tx
+from ..persistence.jobs import drain
 from ..persistence.import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
 from ..persistence.storage import StorageError, safe_filename
 from .deps import (EMAIL, Authenticated, Identity, Principal, PermissionRequired, audit, get_conn, require_store)
 
 router = APIRouter()
 PUBLIC_ROUTES = {("GET", "/health")}
+SECRET_ROUTES = {("GET", "/internal/jobs/drain")}      # not for people: the platform scheduler authenticates with a shared secret
 
 
 def as_text(value):
@@ -322,3 +325,80 @@ def import_file(batch_id: uuid.UUID, request: Request, principal: Principal = De
         raise HTTPException(404, "the original file is not available") from None
     name = safe_filename(row["summary"].get("filename"))
     return Response(data, media_type="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+# ---------------------------------------------------------------- background jobs (plan step 2.7)
+
+JOB_STATUSES = ("queued", "running", "done", "dead")
+JOB_LIST_COLUMNS = ("id, kind, status, attempts, max_attempts, retry_count, last_error, run_after, created_at, started_at, finished_at, store_id, created_by")
+
+
+def _job_summary(r) -> dict:
+    return {"id": r["id"], "kind": r["kind"], "status": r["status"], "attempts": r["attempts"], "max_attempts": r["max_attempts"],
+            "retry_count": r["retry_count"], "last_error": r["last_error"], "run_after": r["run_after"].isoformat(),
+            "created_at": r["created_at"].isoformat(), "started_at": r["started_at"].isoformat() if r["started_at"] else None,
+            "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None, "store_id": as_text(r["store_id"]),
+            "created_by": as_text(r["created_by"])}
+
+
+@router.get("/jobs")
+def list_jobs(status: str | None = Query(None), kind: str | None = Query(None, max_length=100), limit: int = Query(50, ge=1, le=200),
+              offset: int = Query(0, ge=0), principal: Principal = Depends(PermissionRequired(Permission.JOBS_READ)),
+              conn: psycopg.Connection = Depends(get_conn)):
+    """Background jobs, newest first. `status=dead` is the dead-letter list: what failed, why, and how many times."""
+    if status is not None and status not in JOB_STATUSES:
+        raise HTTPException(422, f"status must be one of {', '.join(JOB_STATUSES)}")
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        rows = conn.execute(f"SELECT {JOB_LIST_COLUMNS} FROM jobs WHERE (store_id IS NULL OR store_id = ANY(%s::uuid[])) "
+                            "AND (%s::text IS NULL OR status = %s) AND (%s::text IS NULL OR kind = %s) ORDER BY id DESC LIMIT %s OFFSET %s",
+                            (list(principal.store_ids), status, status, kind, kind, limit, offset)).fetchall()
+    return [_job_summary(r) for r in rows]
+
+
+def _visible_job(conn, principal: Principal, job_id: int):
+    row = conn.execute(f"SELECT {JOB_LIST_COLUMNS}, payload, result, attempt_log FROM jobs WHERE id = %s", (job_id,)).fetchone()
+    if row is None or (row["store_id"] is not None and str(row["store_id"]) not in principal.store_ids):
+        raise HTTPException(404, "no such job")
+    return row
+
+
+@router.get("/jobs/{job_id}")
+def job_detail(job_id: int, principal: Principal = Depends(PermissionRequired(Permission.JOBS_READ)),
+               conn: psycopg.Connection = Depends(get_conn)):
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = _visible_job(conn, principal, job_id)
+    return {**_job_summary(row), "payload": row["payload"], "result": row["result"], "attempt_log": row["attempt_log"]}
+
+
+@router.post("/jobs/{job_id}/retry")
+def retry_job(job_id: int, principal: Principal = Depends(PermissionRequired(Permission.JOBS_RETRY)),
+              conn: psycopg.Connection = Depends(get_conn)):
+    """Send a dead job back to the queue with its attempts reset. Only dead jobs can be retried."""
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        before = _visible_job(conn, principal, job_id)
+        outcome = conn.execute("SELECT app_retry_job(%s) AS outcome", (job_id,)).fetchone()["outcome"]
+        if outcome == "retried":
+            audit(conn, principal, "job.retried", "job", str(job_id), before={"status": before["status"], "last_error": before["last_error"]},
+                  after={"status": "queued"})
+    if outcome == "not_found":
+        raise HTTPException(404, "no such job")
+    if outcome in ("not_dead", "duplicate"):
+        raise HTTPException(409, "only a dead job can be retried" if outcome == "not_dead" else "the same work is already queued or running")
+    return {"id": job_id, "status": "queued"}
+
+
+@router.get("/internal/jobs/drain")
+def drain_jobs(request: Request, limit: int = Query(5, ge=1, le=50), budget: float = Query(20, gt=0, le=120)):
+    """Run ready jobs. Called by the platform's scheduler (e.g. Vercel Cron) with `Authorization: Bearer <CRON_SECRET>`."""
+    settings = request.app.state.settings
+    if not settings.cron_secret or not settings.worker_database_url:
+        raise HTTPException(503, "job draining is not configured")
+    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
+    if scheme.lower() != "bearer" or not hmac.compare_digest(token.encode(), settings.cron_secret.encode()):
+        raise HTTPException(401, "invalid credentials", headers={"WWW-Authenticate": "Bearer"})
+    conn = connect(settings.worker_database_url)
+    try:
+        stats = drain(conn, request.app.state.job_handlers, services={"storage": request.app.state.storage}, budget_seconds=budget, limit=limit)
+    finally:
+        conn.close()
+    return asdict(stats)

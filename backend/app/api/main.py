@@ -7,6 +7,8 @@ from typing import Callable
 
 from fastapi import FastAPI, Request
 
+from ..persistence.job_handlers import DEFAULT_HANDLERS
+from ..persistence.jobs import Handler
 from ..persistence.storage import LocalDirectoryStorage, ObjectStorage
 from .jwt_auth import HttpJwks, TokenVerifier
 from .routes import router
@@ -16,11 +18,12 @@ SECURITY_HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosn
 
 
 def create_app(settings: Settings, verifier: TokenVerifier, storage: ObjectStorage | None = None,
-               now_fn: Callable[[], datetime] | None = None) -> FastAPI:
+               now_fn: Callable[[], datetime] | None = None, job_handlers: dict[str, Handler] | None = None) -> FastAPI:
     app = FastAPI(title="StockPilot API", docs_url=None, redoc_url=None, openapi_url=None)   # no public schema until we choose to publish one
     app.state.settings = settings
     app.state.verifier = verifier
     app.state.storage = storage or (LocalDirectoryStorage(settings.storage_dir) if settings.storage_dir else None)
+    app.state.job_handlers = DEFAULT_HANDLERS if job_handlers is None else job_handlers
     app.state.now_fn = now_fn                                          # tests pin the store's clock; None means the real one
 
     @app.middleware("http")

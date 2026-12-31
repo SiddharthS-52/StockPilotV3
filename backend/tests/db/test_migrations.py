@@ -22,13 +22,18 @@ def test_the_migrations_create_every_table_and_record_the_version(database):
     names = tables(database[provision.OWNER])
     assert EXPECTED_TABLES <= names and names - EXPECTED_TABLES == {"alembic_version"}
     with psycopg.connect(database[provision.OWNER]) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0004"
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0005"
 
 
 def test_a_migration_is_reversible_and_repeatable(fresh_database):
     owner = fresh_database[provision.OWNER]
     migrate.upgrade(owner)
     assert EXPECTED_TABLES <= tables(owner)
+    migrate.downgrade(owner, "0004")                                       # the jobs migration alone
+    with psycopg.connect(owner) as c:
+        assert "lease" not in {r[0] for r in c.execute("SELECT column_name FROM information_schema.columns WHERE table_name = 'jobs'").fetchall()}
+        assert c.execute("SELECT count(*) FROM pg_proc WHERE proname = 'app_retry_job'").fetchone()[0] == 0
+    migrate.upgrade(owner)
     migrate.downgrade(owner, "0003")
     assert "invitations" not in tables(owner) and "invoices" in tables(owner)
     migrate.downgrade(owner, "0001")
