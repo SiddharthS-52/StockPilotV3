@@ -1,0 +1,44 @@
+name: web-tests
+
+on:
+  push:
+    branches: [main]
+    paths: ["web/**", ".github/workflows/web-tests.yml"]
+  pull_request:
+    paths: ["web/**", ".github/workflows/web-tests.yml"]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ["22", "24"]
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Production build (settings are required in production, so give it example ones)
+        env:
+          VITE_API_BASE_URL: https://api.example.test
+          VITE_AUTH_ISSUER: https://idp.example.test/
+          VITE_AUTH_CLIENT_ID: stockpilot-web
+          VITE_AUTH_AUDIENCE: stockpilot-api
+        run: npm run build
+      - name: The built page carries the content-security policy for exactly those addresses
+        shell: bash
+        run: |
+          grep -q 'Content-Security-Policy' dist/index.html
+          grep -q "connect-src 'self' https://api.example.test https://idp.example.test;" dist/index.html
+          ! grep -q "unsafe-inline" dist/index.html
+      - name: Known vulnerabilities in what ships to the browser
+        run: npm audit --omit=dev --audit-level=high

@@ -15,6 +15,7 @@ Phase 0 mostly done; **Phase 1 complete**; Phase 2 started (tenant-isolated Post
 | `docs/PHASE0_STATUS.md`, `docs/PHASE1_STATUS.md`, `docs/PHASE1_EXIT.md`, `docs/PHASE2_STATUS.md` | Phase progress and the Phase 1 exit report |
 | `infra/` | Local development infrastructure (PostgreSQL via Docker Compose) |
 | `backend/` | V3 backend: pure domain rules, repository ports, the `Store` service, and the tenant-isolated PostgreSQL schema (`migrations/`, `app/persistence/`). No API yet |
+| `web/` | The dashboard (React + TypeScript): sign-in, store selection, navigation, Today and Stock screens. Run it with `backend/scripts/dev_stack.py` and `npm run dev` (see `web/README.md`) |
 | `spikes/vercel-fastapi/` | Vercel feasibility spike and findings |
 | `legacy_v2/` | Unmodified copy of the StockPilot V2 prototype (Streamlit + SQLite). Source of the business logic to extract; kept runnable as an internal test tool |
 | `.github/workflows/` | CI |

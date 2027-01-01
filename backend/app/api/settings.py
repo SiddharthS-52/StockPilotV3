@@ -3,9 +3,26 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 
 ENVIRONMENTS = ("dev", "staging", "production")
+
+
+def _is_local(origin: str) -> bool:
+    return urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
+
+
+def _is_origin(value: str, *, allow_http: bool) -> bool:
+    """A browser origin is scheme://host[:port] and nothing else. A wildcard or a path would widen what the browser lets through."""
+    try:
+        parts = urlsplit(value)
+        parts.port                                              # raises on a malformed port
+    except ValueError:
+        return False
+    if parts.scheme not in (("http", "https") if allow_http else ("https",)) or not parts.hostname:
+        return False
+    return value == f"{parts.scheme}://{parts.netloc}" and "*" not in value and not parts.username
 MIN_SECRET_CHARS = 16
 
 
@@ -29,6 +46,7 @@ class Settings:
     log_level: str = "INFO"                # DEBUG | INFO | WARNING | ERROR
     sentry_dsn: str | None = None          # optional error tracker (Sentry or compatible); without it the structured log is the record
     release: str | None = None             # the deployed commit, attached to error reports
+    cors_allowed_origins: tuple[str, ...] = ()   # the dashboard's own origin(s), e.g. https://app.example.com; none means no cross-origin calls
 
     def storage_config(self) -> dict:
         return {"backend": self.storage_backend, "dir": self.storage_dir, "endpoint": self.s3_endpoint, "bucket": self.s3_bucket,
@@ -40,6 +58,9 @@ class Settings:
             return [f"APP_ENV must be one of {', '.join(ENVIRONMENTS)}"]
         if self.log_level.upper() not in ("DEBUG", "INFO", "WARNING", "ERROR"):
             return ["LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR"]
+        bad = [o for o in self.cors_allowed_origins if not _is_origin(o, allow_http=self.app_env == "dev" or _is_local(o))]
+        if bad:
+            return [f"CORS_ALLOWED_ORIGINS must list bare origins (scheme and host, https outside localhost, no path or *): {', '.join(bad)}"]
         if self.app_env == "dev":
             return []
         issues = []
@@ -68,7 +89,8 @@ class Settings:
                        cron_secret=env("CRON_SECRET"), storage_dir=env("STORAGE_DIR"), app_env=(env("APP_ENV") or "dev").lower(),
                        storage_backend=(env("STORAGE_BACKEND") or None), s3_endpoint=env("S3_ENDPOINT"), s3_bucket=env("S3_BUCKET"),
                        s3_region=env("S3_REGION"), s3_access_key_id=env("S3_ACCESS_KEY_ID"), s3_secret_access_key=env("S3_SECRET_ACCESS_KEY"),
-                       log_level=(env("LOG_LEVEL") or "INFO").upper(), sentry_dsn=env("SENTRY_DSN") or None, release=env("VERCEL_GIT_COMMIT_SHA"))
+                       log_level=(env("LOG_LEVEL") or "INFO").upper(), sentry_dsn=env("SENTRY_DSN") or None, release=env("VERCEL_GIT_COMMIT_SHA"),
+                       cors_allowed_origins=tuple(o.strip() for o in (env("CORS_ALLOWED_ORIGINS") or "").split(",") if o.strip()))
         issues = settings.problems()
         deployed = env("VERCEL_ENV")                      # set by the platform itself: preview | production | development
         if deployed in ("preview", "production") and settings.app_env == "dev":

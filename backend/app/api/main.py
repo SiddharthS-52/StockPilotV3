@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from typing import Callable
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
@@ -71,6 +72,11 @@ def create_app(settings: Settings, verifier: TokenVerifier, storage: ObjectStora
         return response
 
     app.include_router(router)
+    if settings.cors_allowed_origins:                    # added last, so it is outermost: preflights are answered before anything else, errors carry the headers too
+        app.add_middleware(CORSMiddleware, allow_origins=list(settings.cors_allowed_origins), allow_credentials=False, max_age=600,
+                           allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
+                           allow_headers=["Authorization", "Content-Type", "Idempotency-Key", "X-Tenant-Id", "X-Store-Id", "X-Request-Id"],
+                           expose_headers=["X-Request-Id", "Content-Disposition"])
     return app
 
 

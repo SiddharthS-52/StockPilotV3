@@ -1,6 +1,6 @@
 # Phase 3 status — API, workflow engine and dashboard
 
-Last updated: 2027-01-03
+Last updated: 2027-01-02
 
 Phase 2's exit gate (two isolated stores, a restored backup, staging live) is met except for **staging being live**: the pipeline is built and
 tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 proceeds locally in the meantime.
@@ -10,7 +10,7 @@ tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 p
 | 3.1 | Inventory and planning endpoints on the engine; results kept as snapshots and recommendations | **Done** (below) |
 | 3.2 | Workflow state machine (draft, pending approval, approved/rejected, executed/failed) with policy checks | **Done** (below) |
 | 3.3 | Audit events with before/after | **Done** (below) |
-| 3.4 | Dashboard shell | Not started |
+| 3.4 | Dashboard shell | **Done** (below) |
 | 3.5 | Screens for the seven V2 workflows | Not started |
 | 3.6 | Approval inbox, audit trail UI, notifications | Not started |
 | 3.7 | PO and label PDFs as API/worker outputs | Not started |
@@ -34,6 +34,30 @@ tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 p
 * **Acceptance proof:** for a migrated V2 store (daily files, invoices, orders, counts, disposals, price changes) every table the API serves
   equals the engine's own output on the same data, exactly, and equals V2's own engine output; so do the headline numbers and the quality score.
 * Audited (`analysis.run`), logged with tenant and request, isolated per tenant (another organisation gets 404 for everything).
+
+## 3.4 — what exists
+
+* **`web/`**: React + TypeScript (Vite), three runtime dependencies, pinned, with a lockfile. Decisions in `docs/adr/0008-web-dashboard.md`.
+* **Sign-in**: OpenID Connect authorization code with PKCE (S256), vendor-neutral (issuer, client id and audience are settings). The access token is
+  kept in memory only, the refresh token in this tab's `sessionStorage`; one shared refresh; one retry after a 401; then the sign-in page says the
+  session ended. The callback checks `state`, consumes the pending sign-in on first use, and returns only to paths inside the app.
+* **Where you work**: after sign-in the app reads `GET /me` and `GET /stores`, goes straight in when there is one organisation and one store,
+  asks when there are several (organisation first, then store), remembers the choice per person, and offers "Change organisation or store" in
+  the account menu only when there is something to change to. People with no organisation, or no store, get a plain explanation.
+* **Shell and navigation**: top bar with the organisation and store, account menu; a bottom tab bar on phones that becomes a sidebar from 900 px;
+  one navigation list (`routes.ts`) drives the bar, the role guard and the start page (staff start on Stock; managers and owners on Today).
+* **First two screens**, on existing endpoints: **Today** (headline numbers of the latest analysis in the store's currency, what needs attention,
+  "Refresh analysis" for managers) and **Stock** (search, status, critical-only, load more; a table on wide screens, cards on phones).
+  Empty, loading, failed (with a reference to quote) and not-yet-analysed states are all designed, not left blank.
+* **English only, ready for more**: every text is in `i18n/en.ts` (plural forms included); numbers, money and days use formatters; a store's
+  business date is never shifted by the viewer's time zone. A test fails on a missing or dead message key.
+* **Phone and desktop**: verified in the built-in browser at 375 px (phone) and 1024 px (desktop), light and dark; 44 px touch targets, skip link,
+  focus moved to the page title on navigation, status shown in words and symbols as well as colour.
+* **Backend additions**: `CORS_ALLOWED_ORIGINS` (explicit https origins, never `*`; validated at start-up), a local sign-in server
+  (`scripts/dev_idp.py`) and a one-command local stack with demo people and data (`scripts/dev_stack.py`). Both are tested.
+* **Proof**: 110 screen and unit tests (web), 47 new backend tests for CORS, the sign-in server and the demo data (suite: 1,501 passed); a deliberate-break check (34 of 36 caught; the two others make no visible difference) of the
+  sign-in, session, API client, role and filter logic (below); CI job `web-tests` (type-check, tests, production build with the content-security
+  policy checked in the output, dependency audit).
 
 ## Known limits (deliberate, for later)
 

@@ -18,6 +18,9 @@ dist/
 .env.*
 !.env.example
 
+# Local development state (signing key of the development sign-in server, uploaded files)
+.dev/
+
 # Local databases and data
 *.sqlite3
 *.sqlite3-*
@@ -34,3 +37,6 @@ Thumbs.db
 
 # Vendored engine copy used only for spike deploys
 spikes/vercel-fastapi/stockpilot/
+
+# Local tool settings
+.claude/

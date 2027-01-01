@@ -62,6 +62,15 @@ deployment protection is on). Then run the workflow once by hand (Actions > depl
 
 Vercel now calls cron jobs "Schedules"; `crons` in `vercel.json` still works. If a deployment runs the drain twice per interval, remove one of the two.
 
+## 6. The dashboard (`web/`)
+
+A second Vercel project (root directory `web`, framework Vite) per environment; `web/vercel.json` carries the security headers and the
+single-page rewrite. Its build needs `VITE_API_BASE_URL` (the API project's address), `VITE_AUTH_ISSUER`, `VITE_AUTH_CLIENT_ID` and
+`VITE_AUTH_AUDIENCE`: the build **fails** without them (no silent defaults outside development) and writes a content-security policy for exactly those
+addresses into the page. Then add the dashboard's own address to the API project's `CORS_ALLOWED_ORIGINS` and redeploy the API. In the identity
+provider register the dashboard as a public (no secret) client with the redirect address `https://<dashboard>/auth/callback`, the post-logout
+address `https://<dashboard>/`, and refresh tokens enabled. The automated deployment of the dashboard joins the pipeline when staging exists.
+
 ## Rolling back
 
 Redeploy the previous deployment from the Vercel dashboard (instant). The database does not roll back: additive migrations make the
