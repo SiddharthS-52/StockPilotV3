@@ -60,4 +60,10 @@ jobs:
           summary = text[text.rfind("FAILURES"):][:3500] if "FAILURES" in text else text[-3500:]
           summary = summary.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
           print("::error title=pytest failures::" + summary)
+          names = [line[:160] for line in text.splitlines() if line.startswith(("FAILED ", "ERROR "))]
+          counts = {}
+          for line in names:                                   # which tests failed, one line per test file, so a long failure list cannot hide itself
+              counts[line.split("::")[0]] = counts.get(line.split("::")[0], 0) + 1
+          overview = "; ".join(f"{name} x{n}" for name, n in sorted(counts.items())) or "no FAILED/ERROR lines"
+          print("::error title=failing test files::" + overview[:1500].replace("%", "%25"))
           PY

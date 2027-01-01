@@ -8,6 +8,7 @@ from pathlib import Path
 import psycopg
 
 from app.persistence import provision
+from tests.db.conftest import PASSWORDS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 import dev_db   # noqa: E402
@@ -24,3 +25,4 @@ def test_the_dev_setup_script_builds_a_usable_database_and_is_repeatable(server_
     finally:
         with psycopg.connect(server_url, autocommit=True) as admin:
             provision.drop_database(admin, name)
+            provision.provision_roles(admin, PASSWORDS)     # roles belong to the whole server: the script set the development passwords, put the test ones back
