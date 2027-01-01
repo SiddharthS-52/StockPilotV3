@@ -40,18 +40,22 @@ NOW = lambda: datetime(2026, 10, 28, 15, 0, tzinfo=timezone.utc)
 
 @pytest.fixture(scope="session")
 def pg_bin(server_url):
-    """PostgreSQL client tools at least as new as the server: $PG_BIN_DIR, PATH, or the ones bundled with the embedded test server."""
-    if os.environ.get("PG_BIN_DIR") or shutil.which("pg_dump"):
-        return os.environ.get("PG_BIN_DIR")
+    """PostgreSQL client tools of the SAME major version as the server (a newer pg_dump writes SQL an older server cannot restore):
+    $PG_BIN_DIR, else the one on PATH if it matches, else the ones bundled with the embedded test server."""
+    with psycopg.connect(server_url) as c:
+        major = c.info.server_version // 10000
+    if os.environ.get("PG_BIN_DIR"):
+        return os.environ["PG_BIN_DIR"]
+    on_path = shutil.which("pg_dump")
+    if on_path and backup.tool_major(on_path) == major:
+        return str(Path(on_path).parent)
     try:
         from pixeltable_pgserver import utils
     except ImportError:
-        pytest.skip("pg_dump/pg_restore are not installed (set PG_BIN_DIR)")
-    with psycopg.connect(server_url) as c:
-        major = c.info.server_version // 10000
+        pytest.skip(f"no pg_dump {major} found (set PG_BIN_DIR)")
     found = utils.POSTGRES_VERSIONS.get(major)
     if not found or not any((found / n).exists() for n in ("pg_dump", "pg_dump.exe")):
-        pytest.skip("no pg_dump for this server version")
+        pytest.skip(f"no pg_dump {major} found")
     return str(found)
 
 
@@ -405,3 +409,15 @@ def test_smoke_checks_notice_a_policy_that_shows_one_tenant_the_rows_of_others(c
         tenants = cur.execute("SELECT count(DISTINCT tenant_id) FROM ledger_entries").fetchone()[0]
     assert tenants >= 2, "the source needs two tenants with ledger rows for this check"
     assert any("the app role sees" in p for p in smoke_checks(conn))
+
+
+def test_a_pg_dump_newer_than_the_server_is_refused_with_the_reason(source, pg_bin, tmp_path, monkeypatch):
+    """CI caught this for real: a newer client's dump (SET transaction_timeout) cannot be restored on the older server."""
+    monkeypatch.setattr(backup, "tool_major", lambda path: 99)
+    with pytest.raises(BackupError, match="newer than the server"):
+        create_backup(source.urls[provision.BACKUP], tmp_path / "x.dump", bin_dir=pg_bin)
+    assert not list(tmp_path.glob("*.dump*"))
+
+
+def test_the_tool_version_is_read_from_its_own_output(pg_bin):
+    assert backup.tool_major(find_tool("pg_dump", pg_bin)) == backup.tool_major(find_tool("pg_restore", pg_bin)) >= 16

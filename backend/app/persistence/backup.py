@@ -62,6 +62,15 @@ def find_tool(name: str, bin_dir: str | os.PathLike | None = None) -> str:
     return found
 
 
+def tool_major(path: str) -> int:
+    """Major version of a PostgreSQL client tool (`pg_dump (PostgreSQL) 16.15` -> 16)."""
+    import re
+    found = re.search(r"(\d+)(?:\.\d+)*", subprocess.run([path, "--version"], capture_output=True, text=True).stdout.split(")")[-1])
+    if not found:
+        raise BackupError(f"cannot tell the version of {path}")
+    return int(found.group(1))
+
+
 def _libpq(conninfo: str, dbname: str | None = None) -> tuple[list[str], dict]:
     """Connection flags for the command-line tools; the password travels in the environment, never in argv."""
     parts = conninfo_to_dict(conninfo)
@@ -158,6 +167,10 @@ def create_backup(source_conninfo: str, dump_path: str | os.PathLike, *, bin_dir
             snapshot = _tuples(conn, "SELECT pg_export_snapshot()")[0][0]
             created_at = _tuples(conn, "SELECT now()::text")[0][0]
             server_version = conn.info.server_version
+            client = tool_major(pg_dump)
+            if client > server_version // 10000:
+                raise BackupError(f"pg_dump {client} is newer than the server ({server_version // 10000}): its dump would not restore on a server of the "
+                                  f"same version. Use the client tools of the server's major version (PG_BIN_DIR).")
             _run([pg_dump, "--format=custom", "--no-password", f"--snapshot={snapshot}", f"--file={partial}", *args], env, BackupError)
             manifest_body = fingerprint(conn)
         _run([pg_restore, "--list", str(partial)], env, BackupError)                 # the file must be readable as a backup

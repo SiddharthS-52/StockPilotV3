@@ -32,6 +32,9 @@ every referenced file exists in storage (`--storage-dir`, or the cloud adapter w
 3. Store `BACKUP_DATABASE_URL` (backup role) and, for drills, `RESTORE_ADMIN_URL` (a role that can create databases) as secrets.
 4. The job that runs the dump needs `pg_dump` and `pg_restore` at least as new as the server (not available inside
    Vercel functions: run it from a scheduled CI job or a small always-on host).
+   **Use the client tools of the server's major version.** A newer `pg_dump` writes SQL an older server cannot read (CI hit
+   this: a version 17+ dump contains `SET transaction_timeout`, which a 16 server rejects). `create_backup` refuses a client
+   that is newer than the server. Restoring an OLDER dump onto a NEWER server is fine.
 
 ## Taking a backup
 
