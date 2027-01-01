@@ -21,12 +21,13 @@ from ..domain.permissions import Permission, PermissionDenied, Role
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY
 from ..persistence.db import connect, tenant_tx, user_tx
 from ..persistence.jobs import drain
+from ..persistence.migrate import head_revision
 from ..persistence.import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
 from ..persistence.storage import StorageError, safe_filename
 from .deps import (EMAIL, Authenticated, Identity, Principal, PermissionRequired, audit, get_conn, require_store)
 
 router = APIRouter()
-PUBLIC_ROUTES = {("GET", "/health")}
+PUBLIC_ROUTES = {("GET", "/health"), ("GET", "/ready")}
 SECRET_ROUTES = {("GET", "/internal/jobs/drain")}      # not for people: the platform scheduler authenticates with a shared secret
 
 
@@ -38,7 +39,27 @@ def as_text(value):
 
 @router.get("/health")
 def health():
+    """Is the process up? Says nothing about its dependencies (see /ready)."""
     return {"ok": True}
+
+
+@router.get("/ready")
+def ready(request: Request):
+    """Can this deployment do its job? The deploy pipeline's smoke test: the database answers, its schema is the one this code
+    expects (no newer or older migrations), and file storage is configured. Booleans only: nothing about the setup is revealed."""
+    checks = {"database": False, "schema_current": False, "storage": request.app.state.storage is not None}
+    try:
+        conn = connect(request.app.state.settings.database_url)
+        try:
+            conn.execute("SELECT 1")
+            checks["database"] = True
+            row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+            checks["schema_current"] = bool(row) and row["version_num"] == head_revision()
+        finally:
+            conn.close()
+    except psycopg.Error:
+        pass
+    return JSONResponse(checks, status_code=200 if all(checks.values()) else 503)
 
 
 @router.get("/me")

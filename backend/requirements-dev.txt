@@ -10,3 +10,4 @@ httpx>=0.27,<1
 alembic>=1.13,<2
 sqlalchemy>=2,<3
 pytest>=8,<10
+pyyaml>=6,<7         # tests read the deploy workflow and vercel.json

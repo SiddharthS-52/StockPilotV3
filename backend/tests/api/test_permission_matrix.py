@@ -102,7 +102,7 @@ def test_an_expired_token_is_refused_even_for_the_owner(client, org_a, method, p
 
 def test_the_public_endpoint_needs_nothing_and_everything_else_is_not_public(client):
     assert client.get("/health").json() == {"ok": True}
-    assert PUBLIC_ROUTES == {("GET", "/health")}
+    assert PUBLIC_ROUTES == {("GET", "/health"), ("GET", "/ready")}
     assert SECRET_ROUTES == {("GET", "/internal/jobs/drain")}                           # a secret, not a person: tested in test_jobs_api.py
 
 

@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 
 from ..persistence.job_handlers import DEFAULT_HANDLERS
 from ..persistence.jobs import Handler
-from ..persistence.storage import LocalDirectoryStorage, ObjectStorage
+from ..persistence.storage import ObjectStorage, storage_from_config
 from .jwt_auth import HttpJwks, TokenVerifier
 from .routes import router
 from .settings import Settings
@@ -22,7 +22,7 @@ def create_app(settings: Settings, verifier: TokenVerifier, storage: ObjectStora
     app = FastAPI(title="StockPilot API", docs_url=None, redoc_url=None, openapi_url=None)   # no public schema until we choose to publish one
     app.state.settings = settings
     app.state.verifier = verifier
-    app.state.storage = storage or (LocalDirectoryStorage(settings.storage_dir) if settings.storage_dir else None)
+    app.state.storage = storage or storage_from_config(settings.storage_config())
     app.state.job_handlers = DEFAULT_HANDLERS if job_handlers is None else job_handlers
     app.state.now_fn = now_fn                                          # tests pin the store's clock; None means the real one
 
