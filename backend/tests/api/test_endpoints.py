@@ -87,7 +87,12 @@ def test_scan_input_is_bounded(client, org_a):
 def test_the_audit_trail_lists_newest_first_with_the_request_that_caused_it(client, org_a):
     invite = client.post("/team/invitations", json={"email": "audit.trail@x.test", "role": "staff"}, headers=org_a.headers("owner", tenant=True))
     assert invite.status_code == 201
-    events = get(client, org_a, "manager", "/audit-events").json()
+    events = get(client, org_a, "manager", "/audit-events", params={"kind": "events"}).json()
     assert events[0]["action"] == "team.invited" and events[0]["actor_user_id"] == str(org_a.users["owner"])
     assert events[0]["request_id"] == invite.headers["X-Request-Id"] and events[-1]["action"] == "tenant.created"
-    assert get(client, org_a, "owner", "/audit-events", params={"limit": 1}).json()[0]["id"] == events[0]["id"]
+    assert get(client, org_a, "owner", "/audit-events", params={"limit": 1, "kind": "events"}).json()[0]["id"] == events[0]["id"]
+    rows = get(client, org_a, "manager", "/audit-events", params={"kind": "rows", "request_id": invite.headers["X-Request-Id"], "detail": "true"}).json()
+    assert {(r["action"], r["entity_type"]) for r in rows} >= {("row.insert", "invitations"), ("row.insert", "invitation_stores")}
+    invited = next(r for r in rows if r["entity_type"] == "invitations")
+    assert invited["before"] is None and invited["after"]["email"] == "audit.trail@x.test" and "token_hash" not in invited["after"]          # never the token
+    assert invited["actor_user_id"] == str(org_a.users["owner"]) and "email" in invited["changes"]

@@ -17,6 +17,7 @@ from psycopg.types.json import Jsonb
 from ..domain.store_clock import StoreClock
 from ..observability.logs import event, get_logger
 from ..services.analysis import ENGINE_VERSION, TABLES, Analysis, analyze_store
+from .audit import record as audit_record
 from .db import tenant_tx
 from .engine_loader import load_engine_store
 
@@ -91,10 +92,8 @@ def _save(conn, ctx: AnalysisContext, analysis: Analysis) -> str:
                         "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                         [(ctx.tenant_id, ctx.store_id, run_id, r.kind, r.subject_key, r.sku, r.supplier_id, r.title, r.detail, r.priority, Jsonb(r.payload))
                          for r in analysis.recommendations])
-    conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, after_json, request_id) "
-                 "VALUES (%s,%s,%s,'analysis.run','analysis_run',%s,%s,%s)",
-                 (ctx.tenant_id, ctx.store_id, ctx.user_id, run_id, Jsonb({"as_of": analysis.as_of.isoformat(), "skus": analysis.sku_count,
-                                                                           "recommendations": len(analysis.recommendations)}), ctx.request_id))
+    audit_record(conn, tenant_id=ctx.tenant_id, store_id=ctx.store_id, actor_user_id=ctx.user_id, action="analysis.run", entity_type="analysis_run", entity_id=run_id,
+                 after={"as_of": analysis.as_of.isoformat(), "skus": analysis.sku_count, "recommendations": len(analysis.recommendations)}, request_id=ctx.request_id)
     return run_id
 
 

@@ -296,7 +296,7 @@ def test_a_run_is_audited_and_logged_under_the_request_that_made_it(api, other):
     with capture_logs() as lines:
         response = api.post("/analysis/runs", json={}, headers=hdr(other, "owner", **{"X-Request-Id": "trace-analysis-0001"}))
     assert response.status_code == 201
-    events = api.get("/audit-events", headers=hdr(other, "owner"), params={"request_id": "trace-analysis-0001"}).json()
+    events = api.get("/audit-events", headers=hdr(other, "owner"), params={"request_id": "trace-analysis-0001", "kind": "events"}).json()
     assert [e["action"] for e in events] == ["analysis.run"]
     done = next(line for line in lines if line["message"] == "analysis complete")
     assert (done["request_id"], done["tenant_id"], done["sku_count"]) == ("trace-analysis-0001", str(other.tenant), 50) and done["duration_ms"] >= 0

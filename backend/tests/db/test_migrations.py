@@ -23,13 +23,17 @@ def test_the_migrations_create_every_table_and_record_the_version(database):
     names = tables(database[provision.OWNER])
     assert EXPECTED_TABLES <= names and names - EXPECTED_TABLES == {"alembic_version"}
     with psycopg.connect(database[provision.OWNER]) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0009"
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0010"
 
 
 def test_a_migration_is_reversible_and_repeatable(fresh_database):
     owner = fresh_database[provision.OWNER]
     migrate.upgrade(owner)
     assert EXPECTED_TABLES <= tables(owner)
+    migrate.downgrade(owner, "0009")                                       # the row-audit migration alone
+    with psycopg.connect(owner) as c:
+        assert c.execute("SELECT count(*) FROM pg_trigger WHERE tgname LIKE '%_audit'").fetchone()[0] == 0
+    migrate.upgrade(owner)
     migrate.downgrade(owner, "0008")                                       # the workflow migration alone
     assert not {"workflow_items", "workflow_events", "workflow_policies"} & tables(owner) and "analysis_runs" in tables(owner)
     migrate.upgrade(owner)

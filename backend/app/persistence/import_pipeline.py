@@ -41,6 +41,7 @@ from ..domain.receipts_import import post_daily_receipts
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY, DailySalesImporter, analyze_sales_file
 from ..domain.store_clock import StoreClock
 from ..observability.logs import event, get_logger
+from .audit import record as audit_record
 from .db import tenant_tx
 from .storage import ObjectStorage, safe_filename
 
@@ -184,8 +185,8 @@ def _save_quarantine(conn, ctx, quarantine: Quarantine, before: dict[str, Quaran
 
 
 def _audit(conn, ctx, action: str, batch_id: str, after: dict) -> None:
-    conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, after_json, request_id) "
-                 "VALUES (%s,%s,%s,%s,'import_batch',%s,%s,%s)", (ctx.tenant_id, ctx.store_id, ctx.user_id, action, batch_id, Jsonb(after), ctx.request_id))
+    audit_record(conn, tenant_id=ctx.tenant_id, store_id=ctx.store_id, actor_user_id=ctx.user_id, action=action, entity_type="import_batch", entity_id=batch_id,
+                 after=after, request_id=ctx.request_id)
 
 
 # ---------------------------------------------------------------- the pipeline

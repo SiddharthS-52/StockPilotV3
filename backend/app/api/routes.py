@@ -21,6 +21,7 @@ from ..domain.csv_upload import MAX_BYTES
 from ..domain.permissions import Permission, PermissionDenied, Role
 from ..domain.recommendations import KINDS as RECOMMENDATION_KINDS
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY
+from ..persistence.audit import changed_keys
 from ..persistence.db import connect, tenant_tx, user_tx
 from ..persistence.analysis_store import (LATEST, RUN_COLUMNS, AnalysisContext, AnalysisError, current_run, read_table, run_analysis, run_summary)
 from ..persistence.job_handlers import ANALYSIS_RUN as ANALYSIS_JOB
@@ -124,17 +125,43 @@ def scans_resolve(body: ScanIn, principal: Principal = Depends(PermissionRequire
     return asdict(resolve_scan(body.value, products))
 
 
+def _audit_item(r, detail: bool = False) -> dict:
+    out = {"id": r["id"], "action": r["action"], "entity_type": r["entity_type"], "entity_id": r["entity_id"], "store_id": as_text(r["store_id"]),
+           "actor_user_id": as_text(r["actor_user_id"]), "occurred_at": r["occurred_at"].isoformat(), "request_id": r["request_id"],
+           "changes": changed_keys(r["before_json"], r["after_json"])}
+    if detail:
+        out["before"], out["after"] = r["before_json"], r["after_json"]
+    return out
+
+
 @router.get("/audit-events")
-def audit_events(limit: int = Query(50, ge=1, le=500), request_id: str | None = Query(None, max_length=64),
-                 principal: Principal = Depends(PermissionRequired(Permission.AUDIT_READ)),
-                 conn: psycopg.Connection = Depends(get_conn)):
-    """The audit trail, newest first. `request_id` finds what one request did (the id is in every response's X-Request-Id and in the logs)."""
+def audit_events(limit: int = Query(50, ge=1, le=500), before_id: int | None = Query(None, ge=1), request_id: str | None = Query(None, max_length=64),
+                 entity_type: str | None = Query(None, max_length=64), entity_id: str | None = Query(None, max_length=200),
+                 actor_user_id: uuid.UUID | None = Query(None), action: str | None = Query(None, max_length=64),
+                 kind: str | None = Query(None, pattern="^(events|rows)$"), detail: bool = Query(False),
+                 principal: Principal = Depends(PermissionRequired(Permission.AUDIT_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    """The audit trail, newest first. Two kinds of record: `events` say WHY something happened (workflow.approve, team.role_changed, import.posted);
+    `rows` are the database's own record of WHAT changed (row.insert / row.update / row.delete with the row before and after). Filter by the
+    request (the id is in every response's X-Request-Id and in the logs), the thing that changed, or who did it. `detail=true` adds before and after;
+    `before_id` pages back from the last id you saw."""
     with tenant_tx(conn, principal.tenant_id, principal.user_id):
-        rows = conn.execute("SELECT id, action, entity_type, entity_id, actor_user_id, occurred_at, request_id FROM audit_events "
-                            "WHERE (%s::text IS NULL OR request_id = %s) ORDER BY id DESC LIMIT %s", (request_id, request_id, limit)).fetchall()
-    return [{"id": r["id"], "action": r["action"], "entity_type": r["entity_type"], "entity_id": r["entity_id"],
-             "actor_user_id": as_text(r["actor_user_id"]), "occurred_at": r["occurred_at"].isoformat(), "request_id": r["request_id"]}
-            for r in rows]
+        rows = conn.execute(
+            "SELECT * FROM audit_events WHERE (%s::bigint IS NULL OR id < %s) AND (%s::text IS NULL OR request_id = %s) AND (%s::text IS NULL OR entity_type = %s) "
+            "AND (%s::text IS NULL OR entity_id = %s) AND (%s::uuid IS NULL OR actor_user_id = %s) AND (%s::text IS NULL OR action = %s) "
+            "AND (%s::text IS NULL OR (%s = 'rows') = (action LIKE 'row.%%')) ORDER BY id DESC LIMIT %s",
+            (before_id, before_id, request_id, request_id, entity_type, entity_type, entity_id, entity_id, actor_user_id, actor_user_id, action, action,
+             kind, kind, limit)).fetchall()
+    return [_audit_item(r, detail) for r in rows]
+
+
+@router.get("/audit-events/{event_id}")
+def audit_event(event_id: int, principal: Principal = Depends(PermissionRequired(Permission.AUDIT_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    """One audit event with the state before and after."""
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = conn.execute("SELECT * FROM audit_events WHERE id = %s", (event_id,)).fetchone()
+    if row is None:
+        raise HTTPException(404, "no such audit event")
+    return _audit_item(row, True)
 
 
 # ---------------------------------------------------------------- team

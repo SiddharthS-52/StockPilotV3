@@ -26,6 +26,7 @@ from ..domain.store_clock import StoreClock
 from ..domain.workflow import InvalidTransition, State, next_state
 from ..observability import report_exception
 from ..observability.logs import event, get_logger
+from .audit import record as audit_record
 from .db import tenant_tx
 from .engine_loader import _events
 
@@ -109,10 +110,8 @@ def _record(conn, ctx: WorkflowContext, item_id, action: str, from_state: str | 
                  "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
                  (ctx.tenant_id, ctx.store_id, item_id, action, from_state, to_state, ctx.user_id, ctx.role.value, note,
                   Jsonb(before) if before is not None else None, Jsonb(after) if after is not None else None, ctx.request_id))
-    conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, before_json, after_json, request_id) "
-                 "VALUES (%s,%s,%s,%s,'workflow_item',%s,%s,%s,%s)",
-                 (ctx.tenant_id, ctx.store_id, ctx.user_id, f"workflow.{action}", str(item_id), Jsonb(before) if before is not None else None,
-                  Jsonb(after) if after is not None else None, ctx.request_id))
+    audit_record(conn, tenant_id=ctx.tenant_id, store_id=ctx.store_id, actor_user_id=ctx.user_id, action=f"workflow.{action}", entity_type="workflow_item", entity_id=item_id,
+                 before=before, after=after, request_id=ctx.request_id)
     event(log, logging.INFO, "workflow " + action, item_id=str(item_id), from_state=from_state, to_state=to_state, actor_role=ctx.role.value)
 
 
@@ -133,9 +132,8 @@ def set_policy(conn, ctx: WorkflowContext, *, weekly_budget, owner_approval_abov
                      "ON CONFLICT (tenant_id, store_id) DO UPDATE SET weekly_budget = EXCLUDED.weekly_budget, owner_approval_above = EXCLUDED.owner_approval_above, "
                      "updated_by = EXCLUDED.updated_by, updated_at = now()", (ctx.tenant_id, ctx.store_id, weekly_budget, owner_approval_above, ctx.user_id))
         after = get_policy(conn, ctx)
-        conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, before_json, after_json, request_id) "
-                     "VALUES (%s,%s,%s,'workflow.policy','workflow_policy',%s,%s,%s,%s)",
-                     (ctx.tenant_id, ctx.store_id, ctx.user_id, ctx.store_id, Jsonb(before), Jsonb(after), ctx.request_id))
+        audit_record(conn, tenant_id=ctx.tenant_id, store_id=ctx.store_id, actor_user_id=ctx.user_id, action="workflow.policy", entity_type="workflow_policy",
+                     entity_id=ctx.store_id, before=before, after=after, request_id=ctx.request_id)
     return after
 
 

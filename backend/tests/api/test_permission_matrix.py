@@ -21,7 +21,7 @@ DUMMY = str(uuid.uuid4())
 ALL, MANAGERS, OWNER_ONLY = {"owner", "manager", "staff"}, {"owner", "manager"}, {"owner"}
 EXPECTED = {
     ("GET", "/stores"): ALL, ("GET", "/inventory/balances"): ALL, ("POST", "/scans/resolve"): ALL,
-    ("GET", "/audit-events"): MANAGERS, ("GET", "/team/members"): MANAGERS,
+    ("GET", "/audit-events"): MANAGERS, ("GET", "/audit-events/{event_id}"): MANAGERS, ("GET", "/team/members"): MANAGERS,
     ("POST", "/team/invitations"): OWNER_ONLY, ("PATCH", "/team/members/{membership_id}"): OWNER_ONLY,
     ("DELETE", "/team/members/{membership_id}"): OWNER_ONLY,
     ("POST", "/imports/sales"): MANAGERS, ("POST", "/imports/receipts"): MANAGERS,
@@ -57,7 +57,7 @@ def declared(route):
 
 
 def send(client, method, path, headers=None):
-    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY).replace("{job_id}", "999999999").replace("{item_id}", DUMMY).replace("{run_id}", "latest").replace("{name}", "skus").replace("{recommendation_id}", DUMMY)
+    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY).replace("{job_id}", "999999999").replace("{item_id}", DUMMY).replace("{event_id}", "999999999").replace("{run_id}", "latest").replace("{name}", "skus").replace("{recommendation_id}", DUMMY)
     body = {"json": {}} if method in ("POST", "PATCH", "PUT") else {}
     return client.request(method, url, headers=headers or {}, **body)
 

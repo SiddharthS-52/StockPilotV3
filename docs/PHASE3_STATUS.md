@@ -1,6 +1,6 @@
 # Phase 3 status — API, workflow engine and dashboard
 
-Last updated: 2027-01-02
+Last updated: 2027-01-03
 
 Phase 2's exit gate (two isolated stores, a restored backup, staging live) is met except for **staging being live**: the pipeline is built and
 tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 proceeds locally in the meantime.
@@ -9,7 +9,7 @@ tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 p
 |---|---|---|
 | 3.1 | Inventory and planning endpoints on the engine; results kept as snapshots and recommendations | **Done** (below) |
 | 3.2 | Workflow state machine (draft, pending approval, approved/rejected, executed/failed) with policy checks | **Done** (below) |
-| 3.3 | Audit events with before/after | **Largely done inside 3.2:** every workflow move writes an audit event and a workflow event with actor, role, request id, before and after (edits carry the old and new payload). Remaining: the same for the older write paths (imports, catalogue edits) |
+| 3.3 | Audit events with before/after | **Done** (below) |
 | 3.4 | Dashboard shell | Not started |
 | 3.5 | Screens for the seven V2 workflows | Not started |
 | 3.6 | Approval inbox, audit trail UI, notifications | Not started |
@@ -66,3 +66,28 @@ tested, and waits for the owner's accounts (`docs/RUNBOOK_DEPLOY.md`). Phase 3 p
 
 Not yet (later steps): markdown labels, price changes and counts as workflow kinds; notifications to approvers (3.6); the PDF of the order (3.7);
 a "different person must approve" rule (small stores often have one person; make it a policy option when a pilot store asks).
+
+
+## 3.3 — what exists
+
+Two kinds of record, in one append-only trail (`audit_events`), both with **actor, tenant and store, request id, and the state before and after**:
+
+* **Events (the reason):** written by the application through one service (`app/persistence/audit.py`: action names must look like `domain.verb`, secrets
+  are stripped, oversized states are cut and marked): `team.invited / joined / role_changed / removed`, `import.posted / failed / file_downloaded`,
+  `analysis.run`, `job.retried`, `workflow.create / edit / submit / withdraw / approve / reject / cancel / execute / fail / retry / policy`, `migration.v2`,
+  `tenant.created`.
+* **Rows (the change):** written by the DATABASE (migration 0010) for every insert, update and delete of 19 business tables (stores, memberships and their
+  stores, invitations, products, suppliers, supplier items, category policies, complete sales days, lots, quarantine items, purchase orders and lines,
+  invoices and lines, counts, markdown labels, the approval policy): `row.insert / row.update / row.delete` with the row before and after, in the same
+  transaction as the change, for ANY code path, including ones not written yet. An update that changes nothing records nothing; a rolled-back change records
+  nothing; the invitation token hash is never copied. The ledger, lot and value events, analysis snapshots and workflow events are already append-only
+  histories and are not repeated.
+* **The request id reaches the database** (`app.request_id` is set in every tenant transaction; for a background job it is the request that queued it), so
+  `GET /audit-events?request_id=` returns the reason AND the changes of one request.
+* **Reading it:** `GET /audit-events` filters by request, entity type and id, actor, action, and kind (`events` or `rows`), pages back with `before_id`, and
+  says which fields changed; `detail=true` adds before and after; `GET /audit-events/{id}` shows one event in full. Managers and owners only; never across tenants.
+* **Proof that it stays true:** a test DISCOVERS every endpoint that writes and fails unless it has a scenario that produces its named event under its request id
+  (or a written reason why it needs none); 23 database tests exercise each audited table; the trail cannot be edited or deleted by the application.
+
+Not covered: changes made by someone with superuser access to the database (they can disable triggers); protect that access (RUNBOOK_DEPLOY) and keep the
+provider's own access logs. Reads are not audited (the log records access to sensitive files only: downloads of import originals).

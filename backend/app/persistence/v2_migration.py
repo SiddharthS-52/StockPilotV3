@@ -30,6 +30,7 @@ from psycopg.types.json import Jsonb
 from ..domain.cost_history import CostBook, PriceBook
 from ..domain.legacy_names import LEGACY_TO_NEUTRAL
 from ..domain.permissions import PermissionDenied, Role
+from .audit import record as audit_record
 from .db import tenant_tx
 from .engine_loader import _events
 from .storage import ObjectStorage
@@ -276,8 +277,8 @@ def _migrate(conn, ctx, data: dict, batch_id: str, key: str, sha: str, file_key:
                         "orders": len(data["orders"]), "counts": len(data["counts"]), "quarantine": len(data["staged_issues"])}}
     summary["reconciliation"] = _reconcile(conn, ctx, data, skipped)
     conn.execute("UPDATE import_batches SET summary = %s WHERE store_id = %s AND id = %s", (Jsonb(summary), S, batch_id))
-    conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, after_json) VALUES (%s,%s,%s,'migration.v2','import_batch',%s,%s)",
-                 (T, S, ctx.user_id, batch_id, Jsonb({"rows": summary["rows"], "sha256": sha})))
+    audit_record(conn, tenant_id=T, store_id=S, actor_user_id=ctx.user_id, action="migration.v2", entity_type="import_batch", entity_id=batch_id,
+                 after={"rows": summary["rows"], "sha256": sha}, request_id=None)
     return summary
 
 

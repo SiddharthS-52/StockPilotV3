@@ -132,8 +132,13 @@ def test_a_draft_goes_through_approval_and_becomes_one_placed_order_with_a_full_
         ("execute", "approved", "executed", "owner")]
     assert history[2]["note"] == "ok" and history[2]["request_id"] == "trace-approve-0001" and history[3]["after"]["result"]["order_id"] == po["order_id"]
     assert all(e["actor_user_id"] for e in history)
-    audit = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-approve-0001"}).json()
+    audit = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-approve-0001", "kind": "events"}).json()
     assert [a["action"] for a in audit] == ["workflow.execute", "workflow.approve"]
+    approve_event = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-approve-0001", "action": "workflow.approve", "detail": "true"}).json()[0]
+    assert approve_event["before"]["state"] == "pending_approval" and approve_event["after"]["state"] == "approved" and "state" in approve_event["changes"]      # why, with before and after
+    rows = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-approve-0001", "kind": "rows", "detail": "true"}).json()
+    assert {(r["action"], r["entity_type"]) for r in rows} == {("row.insert", "purchase_orders"), ("row.insert", "purchase_order_lines")}     # what the approval changed
+    assert next(r for r in rows if r["entity_type"] == "purchase_orders")["after"]["workflow_item_id"] == item["id"]
     logged = [line for line in lines if line["message"] in ("workflow approve", "workflow execute")]
     assert {(l["item_id"], l["request_id"], l["tenant_id"]) for l in logged} == {(item["id"], "trace-approve-0001", str(org.tenant))}
 

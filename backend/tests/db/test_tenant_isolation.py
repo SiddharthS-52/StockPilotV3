@@ -206,11 +206,13 @@ def test_signing_up_creates_the_tenant_store_owner_membership_and_an_audit_recor
     with connect(database[APP]) as c, tenant_tx(c, t["tenant"], t["user"]):
         store = c.execute("SELECT name, timezone, currency FROM stores").fetchone()
         member = c.execute("SELECT role, user_id FROM memberships").fetchone()
-        audit = c.execute("SELECT action, actor_user_id FROM audit_events ORDER BY id LIMIT 1").fetchone()
+        audit = c.execute("SELECT action, actor_user_id FROM audit_events WHERE action = 'tenant.created'").fetchone()
+        changes = [(r["action"], r["entity_type"]) for r in c.execute("SELECT action, entity_type FROM audit_events WHERE action LIKE 'row.%' ORDER BY id").fetchall()][:3]
         links = count(c, "membership_stores")
     assert store == {"name": "Store C", "timezone": "America/Toronto", "currency": "CAD"}
     assert (member["role"], str(member["user_id"])) == ("owner", str(t["user"])) and links == 1
     assert (audit["action"], str(audit["actor_user_id"])) == ("tenant.created", str(t["user"]))
+    assert changes == [("row.insert", "stores"), ("row.insert", "memberships"), ("row.insert", "membership_stores")]        # the database recorded the sign-up's rows too
 
 
 def test_a_failed_signup_leaves_nothing_behind(database):

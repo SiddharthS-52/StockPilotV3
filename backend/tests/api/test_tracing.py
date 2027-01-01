@@ -191,7 +191,7 @@ def test_what_a_request_did_can_be_found_in_the_audit_trail_by_its_id(api, org):
     response = api.post("/imports/sales", content=b"date,sku,units_sold,unit_price\n2026-10-24,MILK,1,5.00\n",
                         headers=hdr(org, "owner", **{"Content-Type": "text/csv", "X-Request-Id": "trace-import-0001"}))
     assert response.status_code == 200 and response.headers["X-Request-Id"] == "trace-import-0001"
-    found = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-import-0001"}).json()
+    found = api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "trace-import-0001", "kind": "events"}).json()
     assert [e["action"] for e in found] == ["import.posted"] and {e["request_id"] for e in found} == {"trace-import-0001"}
     assert api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "no-such-request"}).json() == []
     assert api.get("/audit-events", headers=hdr(org, "owner"), params={"request_id": "x" * 65}).status_code == 422

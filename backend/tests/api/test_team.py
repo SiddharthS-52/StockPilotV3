@@ -123,8 +123,12 @@ def test_roles_can_be_changed_and_members_removed_with_an_audit_trail(client, or
     assert client.get("/audit-events", headers=org.headers("staff", tenant=True)).status_code == 200      # now a manager
     assert client.delete(f"/team/members/{staff_id}", headers=owner(org)).status_code == 204
     assert client.get("/audit-events", headers=org.headers("staff", tenant=True)).status_code == 403      # no longer a member
-    actions = [e["action"] for e in client.get("/audit-events", headers=owner(org)).json()]
+    actions = [e["action"] for e in client.get("/audit-events", headers=owner(org), params={"kind": "events"}).json()]
     assert actions[:2] == ["team.removed", "team.role_changed"]
+    changes = client.get("/audit-events", headers=owner(org), params={"kind": "rows", "entity_type": "memberships", "entity_id": staff_id, "detail": "true"}).json()
+    assert [c["action"] for c in changes] == ["row.delete", "row.update", "row.insert"]                        # the database's own record: joined, promoted, removed
+    assert (changes[1]["before"]["role"], changes[1]["after"]["role"], changes[1]["changes"]) == ("staff", "manager", ["role"])
+    assert changes[0]["before"]["role"] == "manager" and changes[0]["after"] is None and {c["actor_user_id"] for c in changes[:2]} == {str(org.users["owner"])}
     assert client.patch(f"/team/members/{staff_id}", json={"role": "staff"}, headers=owner(org)).status_code == 404
     assert client.patch(f"/team/members/{uuid.uuid4()}", json={"role": "wizard"}, headers=owner(org)).status_code == 422
 

@@ -17,6 +17,7 @@ from fastapi import Depends, HTTPException, Request
 
 from ..domain.permissions import Permission, Role, can
 from ..observability import bind
+from ..persistence.audit import record as audit_record
 from ..persistence.db import connect, tenant_tx, user_tx
 from .jwt_auth import AuthError, AuthUnavailable, Claims
 
@@ -145,8 +146,5 @@ EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def audit(conn: psycopg.Connection, principal: Principal, action: str, entity_type: str, entity_id: str | None,
           before=None, after=None) -> None:
-    from psycopg.types.json import Jsonb
-    conn.execute("INSERT INTO audit_events (tenant_id, store_id, actor_user_id, action, entity_type, entity_id, before_json, after_json, request_id) "
-                 "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)",
-                 (principal.tenant_id, principal.store_id, principal.user_id, action, entity_type, entity_id,
-                  Jsonb(before) if before is not None else None, Jsonb(after) if after is not None else None, principal.request_id))
+    audit_record(conn, tenant_id=principal.tenant_id, store_id=principal.store_id, actor_user_id=principal.user_id, action=action, entity_type=entity_type,
+                 entity_id=entity_id, before=before, after=after, request_id=principal.request_id)
