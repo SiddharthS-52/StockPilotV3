@@ -26,6 +26,9 @@ class Settings:
     s3_region: str | None = None
     s3_access_key_id: str | None = None
     s3_secret_access_key: str | None = None
+    log_level: str = "INFO"                # DEBUG | INFO | WARNING | ERROR
+    sentry_dsn: str | None = None          # optional error tracker (Sentry or compatible); without it the structured log is the record
+    release: str | None = None             # the deployed commit, attached to error reports
 
     def storage_config(self) -> dict:
         return {"backend": self.storage_backend, "dir": self.storage_dir, "endpoint": self.s3_endpoint, "bucket": self.s3_bucket,
@@ -35,6 +38,8 @@ class Settings:
         """What is missing for this environment. Development may run half-configured; staging and production may not."""
         if self.app_env not in ENVIRONMENTS:
             return [f"APP_ENV must be one of {', '.join(ENVIRONMENTS)}"]
+        if self.log_level.upper() not in ("DEBUG", "INFO", "WARNING", "ERROR"):
+            return ["LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR"]
         if self.app_env == "dev":
             return []
         issues = []
@@ -62,7 +67,8 @@ class Settings:
                        invitation_ttl_days=int(env("INVITATION_TTL_DAYS", "7")), worker_database_url=env("WORKER_DATABASE_URL"),
                        cron_secret=env("CRON_SECRET"), storage_dir=env("STORAGE_DIR"), app_env=(env("APP_ENV") or "dev").lower(),
                        storage_backend=(env("STORAGE_BACKEND") or None), s3_endpoint=env("S3_ENDPOINT"), s3_bucket=env("S3_BUCKET"),
-                       s3_region=env("S3_REGION"), s3_access_key_id=env("S3_ACCESS_KEY_ID"), s3_secret_access_key=env("S3_SECRET_ACCESS_KEY"))
+                       s3_region=env("S3_REGION"), s3_access_key_id=env("S3_ACCESS_KEY_ID"), s3_secret_access_key=env("S3_SECRET_ACCESS_KEY"),
+                       log_level=(env("LOG_LEVEL") or "INFO").upper(), sentry_dsn=env("SENTRY_DSN") or None, release=env("VERCEL_GIT_COMMIT_SHA"))
         issues = settings.problems()
         deployed = env("VERCEL_ENV")                      # set by the platform itself: preview | production | development
         if deployed in ("preview", "production") and settings.app_env == "dev":

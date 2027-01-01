@@ -117,12 +117,13 @@ def scans_resolve(body: ScanIn, principal: Principal = Depends(PermissionRequire
 
 
 @router.get("/audit-events")
-def audit_events(limit: int = Query(50, ge=1, le=500),
+def audit_events(limit: int = Query(50, ge=1, le=500), request_id: str | None = Query(None, max_length=64),
                  principal: Principal = Depends(PermissionRequired(Permission.AUDIT_READ)),
                  conn: psycopg.Connection = Depends(get_conn)):
+    """The audit trail, newest first. `request_id` finds what one request did (the id is in every response's X-Request-Id and in the logs)."""
     with tenant_tx(conn, principal.tenant_id, principal.user_id):
-        rows = conn.execute("SELECT id, action, entity_type, entity_id, actor_user_id, occurred_at, request_id "
-                            "FROM audit_events ORDER BY id DESC LIMIT %s", (limit,)).fetchall()
+        rows = conn.execute("SELECT id, action, entity_type, entity_id, actor_user_id, occurred_at, request_id FROM audit_events "
+                            "WHERE (%s::text IS NULL OR request_id = %s) ORDER BY id DESC LIMIT %s", (request_id, request_id, limit)).fetchall()
     return [{"id": r["id"], "action": r["action"], "entity_type": r["entity_type"], "entity_id": r["entity_id"],
              "actor_user_id": as_text(r["actor_user_id"]), "occurred_at": r["occurred_at"].isoformat(), "request_id": r["request_id"]}
             for r in rows]
@@ -351,7 +352,7 @@ def import_file(batch_id: uuid.UUID, request: Request, principal: Principal = De
 # ---------------------------------------------------------------- background jobs (plan step 2.7)
 
 JOB_STATUSES = ("queued", "running", "done", "dead")
-JOB_LIST_COLUMNS = ("id, kind, status, attempts, max_attempts, retry_count, last_error, run_after, created_at, started_at, finished_at, store_id, created_by")
+JOB_LIST_COLUMNS = ("id, kind, status, attempts, max_attempts, retry_count, last_error, run_after, created_at, started_at, finished_at, store_id, created_by, request_id")
 
 
 def _job_summary(r) -> dict:
@@ -359,7 +360,7 @@ def _job_summary(r) -> dict:
             "retry_count": r["retry_count"], "last_error": r["last_error"], "run_after": r["run_after"].isoformat(),
             "created_at": r["created_at"].isoformat(), "started_at": r["started_at"].isoformat() if r["started_at"] else None,
             "finished_at": r["finished_at"].isoformat() if r["finished_at"] else None, "store_id": as_text(r["store_id"]),
-            "created_by": as_text(r["created_by"])}
+            "created_by": as_text(r["created_by"]), "request_id": r["request_id"]}
 
 
 @router.get("/jobs")

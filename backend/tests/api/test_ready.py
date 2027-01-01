@@ -17,7 +17,7 @@ def test_a_healthy_deployment_is_ready(client):
 
 def test_it_needs_no_sign_in_and_reveals_no_versions_or_addresses(client, database):
     body = client.get("/ready").text
-    assert "0006" not in body and "postgres" not in body.lower() and database[provision.APP].split("password=")[-1] not in body
+    assert "0007" not in body and "postgres" not in body.lower() and database[provision.APP].split("password=")[-1] not in body
 
 
 def test_a_schema_that_is_not_the_one_the_code_expects_is_not_ready(client, monkeypatch):

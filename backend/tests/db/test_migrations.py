@@ -22,7 +22,7 @@ def test_the_migrations_create_every_table_and_record_the_version(database):
     names = tables(database[provision.OWNER])
     assert EXPECTED_TABLES <= names and names - EXPECTED_TABLES == {"alembic_version"}
     with psycopg.connect(database[provision.OWNER]) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0006"
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0007"
 
 
 def test_a_migration_is_reversible_and_repeatable(fresh_database):

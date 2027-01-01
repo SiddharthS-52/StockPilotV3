@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from app.api import routes
 from app.api.settings import Settings
 from app.persistence import migrate
+from tests.support.logs import preserve_logging
 
 BACKEND = Path(__file__).resolve().parents[1]
 REPO = BACKEND.parent
@@ -44,11 +45,11 @@ def test_the_manifest_lists_exactly_the_variables_the_application_reads():
 
 
 def test_every_secret_setting_is_marked_secret_and_no_example_holds_a_real_looking_value():
-    secrets = {"DATABASE_URL", "WORKER_DATABASE_URL", "CRON_SECRET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY"}
+    secrets = {"DATABASE_URL", "WORKER_DATABASE_URL", "CRON_SECRET", "S3_ACCESS_KEY_ID", "S3_SECRET_ACCESS_KEY", "SENTRY_DSN"}
     assert {v["name"] for v in MANIFEST["runtime"] if v["secret"]} == secrets
     assert {v["name"] for v in MANIFEST["pipeline"] if v["secret"]} >= {"VERCEL_TOKEN", "STAGING_DATABASE_OWNER_URL"}
     for variable in MANIFEST["runtime"]:
-        assert "@" not in variable["example"].replace("...@", "") or "..." in variable["example"]
+        assert "@" not in variable["example"] or "..." in variable["example"] or "<" in variable["example"]      # placeholders, never a real credential
 
 
 def test_the_manifests_required_settings_are_what_the_application_enforces():
@@ -114,11 +115,29 @@ def test_the_function_entry_point_serves_the_application(monkeypatch):
         monkeypatch.setenv(key, value)
     monkeypatch.syspath_prepend(str(BACKEND))
     sys.modules.pop("api.index", None)
-    module = importlib.import_module("api.index")
+    with preserve_logging():                                                                   # starting the function configures logging globally
+        module = importlib.import_module("api.index")
+        handlers = [h for h in __import__("logging").getLogger().handlers if getattr(h, "_stockpilot_json_handler", False)]
+        assert len(handlers) == 1                                                                # structured logging is on in a deployed function
     client = TestClient(module.app, raise_server_exceptions=False)
     assert client.get("/health").json() == {"ok": True}
     assert client.get("/internal/jobs/drain").status_code == 401                               # the secret route answers without touching the database
     assert module.app.state.storage.__class__.__name__ == "S3Storage"
+
+
+def test_the_function_entry_point_connects_the_error_tracker_when_a_dsn_is_set(monkeypatch):
+    from app.observability import errors
+    for key, value in {**GOOD, "SENTRY_DSN": "https://pubkey@tracker.example/77", "VERCEL_GIT_COMMIT_SHA": "abc1234", "LOG_LEVEL": "warning"}.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.syspath_prepend(str(BACKEND))
+    sys.modules.pop("api.index", None)
+    with preserve_logging():
+        importlib.import_module("api.index")
+        reporter = errors._reporter
+        assert reporter.__class__.__name__ == "SentryReporter" and reporter.url == "https://tracker.example/api/77/envelope/"
+        assert (reporter._environment, reporter._release) == ("staging", "abc1234")
+        assert __import__("logging").getLogger().level == __import__("logging").WARNING
+    assert errors._reporter.__class__.__name__ == "NullReporter"
 
 
 def test_the_function_entry_point_refuses_to_start_misconfigured(monkeypatch):

@@ -21,6 +21,7 @@ changed, in ONE transaction:
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime, timedelta
@@ -39,9 +40,11 @@ from ..domain.quarantine import Quarantine, QuarantineItem
 from ..domain.receipts_import import post_daily_receipts
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY, DailySalesImporter, analyze_sales_file
 from ..domain.store_clock import StoreClock
+from ..observability.logs import event, get_logger
 from .db import tenant_tx
 from .storage import ObjectStorage, safe_filename
 
+log = get_logger("imports")
 SALES, RECEIPTS = "sales", "receipts"
 SOURCE_TYPES = {SALES: "pos_daily", RECEIPTS: "receipts_daily"}
 REQUIRED = {SALES: ("date", "sku", "units_sold"), RECEIPTS: ("date", "sku", "units_received")}
@@ -279,6 +282,7 @@ def _record_failure(conn, ctx, up: _Upload, summary: dict) -> ImportOutcome:
             return _replay(existing, up.sha, up.source_type, up.mode)
         _insert_batch(conn, ctx, up, "failed", summary)
         _audit(conn, ctx, "import.failed", up.batch_id, {"errors": summary.get("errors", [])[:5]})
+        event(log, logging.WARNING, "import rejected", batch_id=up.batch_id, kind=up.kind, reasons=len(summary.get("errors", [])))
     return ImportOutcome(up.batch_id, "failed", False, summary)
 
 
@@ -308,7 +312,9 @@ def _import_in_transaction(conn, ctx, storage, up: _Upload, rows, now_fn) -> Imp
             summary = (_run_sales if up.kind == SALES else _run_receipts)(conn, ctx, up, rows, facts)
             conn.execute("UPDATE import_batches SET summary = %s WHERE store_id = %s AND id = %s", (Jsonb(summary), ctx.store_id, up.batch_id))
             _audit(conn, ctx, "import.posted", up.batch_id, {k: summary[k] for k in ("kind", "created", "reversed", "unchanged") if k in summary})
-            return ImportOutcome(up.batch_id, "posted", False, summary)
+            outcome = ImportOutcome(up.batch_id, "posted", False, summary)
+        event(log, logging.INFO, "import posted", batch_id=up.batch_id, kind=up.kind, **{k: summary[k] for k in ("created", "reversed", "unchanged") if k in summary})
+        return outcome                                        # logged only once the transaction has committed
     except _Rejected as rejected:                                 # everything above rolled back, including the batch row
         return _record_failure(conn, ctx, up, rejected.summary)
 

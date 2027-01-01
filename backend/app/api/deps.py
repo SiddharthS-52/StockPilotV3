@@ -16,6 +16,7 @@ import psycopg
 from fastapi import Depends, HTTPException, Request
 
 from ..domain.permissions import Permission, Role, can
+from ..observability import bind
 from ..persistence.db import connect, tenant_tx, user_tx
 from .jwt_auth import AuthError, AuthUnavailable, Claims
 
@@ -63,6 +64,7 @@ def get_identity(request: Request, conn: psycopg.Connection = Depends(get_conn))
     except AuthUnavailable:
         raise HTTPException(503, "sign-in is temporarily unavailable") from None
     user_id = conn.execute("SELECT app_provision_user(%s, %s, %s) AS id", (claims.subject, claims.email, claims.name)).fetchone()["id"]
+    bind(user_id=user_id)
     return Identity(str(user_id), claims)
 
 
@@ -99,6 +101,7 @@ class PermissionRequired:
         else:
             raise HTTPException(400, f"you belong to several organisations; choose one with {TENANT_HEADER}")
         tenant_id = str(chosen["tenant_id"])
+        bind(tenant_id=tenant_id, role=chosen["role"])
         with tenant_tx(conn, tenant_id, identity.user_id):
             tenant = conn.execute("SELECT status FROM tenants").fetchone()
             stores = {str(r["id"]) for r in conn.execute(
@@ -114,6 +117,7 @@ class PermissionRequired:
             store_id = store_header
         else:
             store_id = next(iter(stores)) if len(stores) == 1 else None
+        bind(store_id=store_id)
         if not can(role, self.permission):
             raise HTTPException(403, f"your role ({role.value}) may not do this")
         principal = Principal(identity.user_id, identity.claims.subject, identity.claims.email, identity.claims.email_verified,
