@@ -35,6 +35,7 @@ jobs:
       - name: Is staging set up?
         id: gate
         shell: bash
+        working-directory: ${{ github.workspace }}     # runs before checkout, when `backend/` does not exist yet
         run: |
           missing=""
           for name in VERCEL_TOKEN VERCEL_ORG_ID VERCEL_PROJECT_ID DATABASE_OWNER_URL; do

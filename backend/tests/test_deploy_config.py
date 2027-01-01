@@ -189,6 +189,7 @@ def test_the_pipeline_checks_configuration_then_migrates_then_deploys_then_smoke
 
 def test_every_step_after_the_gate_is_skipped_until_staging_is_configured():
     gate = steps()[0]
+    assert gate["working-directory"] == "${{ github.workspace }}"                              # the default folder does not exist before checkout (CI found this)
     assert gate["id"] == "gate" and "::notice" in gate["run"] and "exit 1" not in gate["run"]      # a missing account is a notice, not a failure
     for step in steps()[1:]:
         assert step["if"] == "steps.gate.outputs.configured == 'true'", step["name"] if "name" in step else step
