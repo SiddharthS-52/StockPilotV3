@@ -6,6 +6,7 @@ local development call it with a superuser connection. Roles:
 * `stockpilot_owner`  owns every object and runs migrations. Not a superuser, not BYPASSRLS.
 * `stockpilot_app`    what the API connects as. No ownership, no BYPASSRLS, append-only tables stay append-only.
 * `stockpilot_worker` what background jobs connect as. Same limits, plus the right to claim jobs of every tenant.
+* `stockpilot_backup` (optional, see `provision_backup_role`) reads every row of every tenant to take backups. It can write nothing.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 OWNER, APP, WORKER = "stockpilot_owner", "stockpilot_app", "stockpilot_worker"
 ROLES = (OWNER, APP, WORKER)
+BACKUP = "stockpilot_backup"      # read-only on everything and exempt from row-level security: the ONLY way to take a complete dump
 
 
 def provision_roles(admin: psycopg.Connection, passwords: Mapping[str, str]) -> None:
@@ -28,10 +30,20 @@ def provision_roles(admin: psycopg.Connection, passwords: Mapping[str, str]) -> 
             sql.Identifier(role), sql.Literal(passwords[role])))
 
 
+def provision_backup_role(admin: psycopg.Connection, password: str) -> None:
+    """The backup role. Row-level security is FORCED on every tenant table, so a dump taken by anyone else would be
+    incomplete (pg_dump refuses); BYPASSRLS plus `pg_read_all_data` lets this one role read everything and change nothing."""
+    exists = admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (BACKUP,)).fetchone()
+    admin.execute(sql.SQL(("ALTER" if exists else "CREATE") + " ROLE {} LOGIN NOSUPERUSER BYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD {}").format(
+        sql.Identifier(BACKUP), sql.Literal(password)))
+    admin.execute(sql.SQL("GRANT pg_read_all_data TO {}").format(sql.Identifier(BACKUP)))
+
+
 def create_database(admin: psycopg.Connection, name: str) -> None:
     admin.execute(sql.SQL("CREATE DATABASE {} OWNER {}").format(sql.Identifier(name), sql.Identifier(OWNER)))
     admin.execute(sql.SQL("REVOKE ALL ON DATABASE {} FROM PUBLIC").format(sql.Identifier(name)))
-    for role in (APP, WORKER):
+    roles = [APP, WORKER] + ([BACKUP] if admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (BACKUP,)).fetchone() else [])
+    for role in roles:
         admin.execute(sql.SQL("GRANT CONNECT ON DATABASE {} TO {}").format(sql.Identifier(name), sql.Identifier(role)))
 
 
