@@ -43,6 +43,12 @@ def seed_tenant(urls: dict, label: str) -> dict:
             q("INSERT INTO markdown_labels VALUES (%s,%s,'MARK-1',%s,'MILK','LOT-1',5.49,4.12,2,'Label prepared','')", tenant, store, D1)
             q("INSERT INTO idempotency_keys (tenant_id, key, request_hash, response) VALUES (%s,'idem-1','h',%s)", tenant, Jsonb({"ok": True}))
             q("INSERT INTO jobs (tenant_id, store_id, kind, payload) VALUES (%s,%s,'noop',%s)", tenant, store, Jsonb({}))
+            run = q("INSERT INTO analysis_runs (tenant_id, store_id, as_of, now_hour, now_minute, engine_version, input_fingerprint, sku_count, duration_ms, summary, quality) "
+                    "VALUES (%s,%s,%s,9,0,'seed',%s,1,1,%s,%s) RETURNING id", tenant, store, D1, "a" * 64, Jsonb({}), Jsonb({})).fetchone()["id"]
+            q("INSERT INTO analysis_tables (tenant_id, store_id, run_id, name, columns, dtypes, rows, row_count) VALUES (%s,%s,%s,'skus',%s,%s,%s,0)",
+              tenant, store, run, Jsonb([]), Jsonb({}), Jsonb([]))
+            q("INSERT INTO recommendations (tenant_id, store_id, run_id, kind, subject_key, title, priority, payload) VALUES (%s,%s,%s,'reorder','S1:MILK','Order milk',1,%s)",
+              tenant, store, run, Jsonb({}))
             inv = q("INSERT INTO invitations (tenant_id, email, role, token_hash, expires_at, created_by) VALUES (%s,%s,'staff',%s,now() + interval '7 days',%s) RETURNING id",
                     tenant, f"invitee-{label.lower()}@x.test", uuid.uuid4().hex, user).fetchone()["id"]
             q("INSERT INTO invitation_stores VALUES (%s,%s,%s)", tenant, inv, store)

@@ -5,11 +5,12 @@ import hashlib
 
 from ..domain.permissions import Permission, PermissionDenied, Role, require
 from ..domain.sales_import import LISTED_ONLY
+from .analysis_store import AnalysisContext, AnalysisError, run_analysis
 from .import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
 from .jobs import Handler, JobContext, PermanentError
 from .storage import StorageError
 
-IMPORT_FILE = "import.file"
+IMPORT_FILE, ANALYSIS_RUN = "import.file", "analysis.run"
 
 
 def import_file(conn, ctx: JobContext) -> dict:
@@ -50,4 +51,17 @@ def import_file(conn, ctx: JobContext) -> dict:
     return {"batch_id": outcome.batch_id, "status": outcome.status, "replayed": outcome.replayed, "summary": outcome.summary}
 
 
-DEFAULT_HANDLERS: dict[str, Handler] = {IMPORT_FILE: import_file}
+def analysis_run(conn, ctx: JobContext) -> dict:
+    """Analyse a store (large stores are analysed here, not inside a request). payload: optional as_of (YYYY-MM-DD)."""
+    from datetime import date
+    if ctx.store_id is None:
+        raise PermanentError("an analysis job needs a store")
+    try:
+        as_of = date.fromisoformat(ctx.payload["as_of"]) if ctx.payload.get("as_of") else None
+        result = run_analysis(conn, AnalysisContext(ctx.tenant_id, ctx.store_id, ctx.created_by), as_of=as_of, now_fn=ctx.services.get("now_fn"))
+    except (AnalysisError, ValueError) as exc:
+        raise PermanentError(str(exc)) from None
+    return {"run_id": result.run_id, "created": result.created, "as_of": result.as_of.isoformat(), "sku_count": result.sku_count}
+
+
+DEFAULT_HANDLERS: dict[str, Handler] = {IMPORT_FILE: import_file, ANALYSIS_RUN: analysis_run}

@@ -8,7 +8,7 @@ import re
 import secrets
 import uuid
 from dataclasses import asdict
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -18,12 +18,16 @@ from pydantic import BaseModel, Field
 from ..domain.barcodes import resolve_scan
 from ..domain.csv_upload import MAX_BYTES
 from ..domain.permissions import Permission, PermissionDenied, Role
+from ..domain.recommendations import KINDS as RECOMMENDATION_KINDS
 from ..domain.sales_import import FULL_STORE_DECLARED, LISTED_ONLY
 from ..persistence.db import connect, tenant_tx, user_tx
-from ..persistence.jobs import drain
+from ..persistence.analysis_store import (LATEST, RUN_COLUMNS, AnalysisContext, AnalysisError, current_run, read_table, run_analysis, run_summary)
+from ..persistence.job_handlers import ANALYSIS_RUN as ANALYSIS_JOB
+from ..persistence.jobs import drain, enqueue
 from ..persistence.migrate import head_revision
 from ..persistence.import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
 from ..persistence.storage import StorageError, safe_filename
+from ..services.analysis import TABLES as ANALYSIS_TABLES
 from .deps import (EMAIL, Authenticated, Identity, Principal, PermissionRequired, audit, get_conn, require_store)
 
 router = APIRouter()
@@ -420,7 +424,152 @@ def drain_jobs(request: Request, limit: int = Query(5, ge=1, le=50), budget: flo
         raise HTTPException(401, "invalid credentials", headers={"WWW-Authenticate": "Bearer"})
     conn = connect(settings.worker_database_url)
     try:
-        stats = drain(conn, request.app.state.job_handlers, services={"storage": request.app.state.storage}, budget_seconds=budget, limit=limit)
+        stats = drain(conn, request.app.state.job_handlers, services={"storage": request.app.state.storage, "now_fn": request.app.state.now_fn}, budget_seconds=budget, limit=limit)
     finally:
         conn.close()
     return asdict(stats)
+
+
+# ---------------------------------------------------------------- analysis snapshots, planning and inventory status (plan step 3.1)
+
+INLINE_MAX_SKUS = 400          # bigger stores are analysed by the job runner, not inside a request
+INVENTORY_COLUMNS = ("sku", "item_name", "category", "barcode", "status", "critical", "current_units", "days_cover", "daily_units", "pending_units",
+                     "next_delivery_day")          # what every role may see: stock and cover, never costs, prices or margins
+
+
+class AnalysisIn(BaseModel):
+    as_of: date | None = None
+
+
+def _run_id(value: str) -> str:
+    if value != LATEST:
+        try:
+            return str(uuid.UUID(value))
+        except ValueError:
+            raise HTTPException(422, "run id must be a UUID or 'latest'") from None
+    return value
+
+
+def _run_or_404(conn, store: str, run_id: str):
+    row = current_run(conn, store, _run_id(run_id))
+    if row is None:
+        raise HTTPException(404, "no such analysis" if run_id != LATEST else "no analysis has been run for this store yet; POST /analysis/runs")
+    return row
+
+
+@router.post("/analysis/runs")
+def start_analysis(body: AnalysisIn, request: Request, principal: Principal = Depends(PermissionRequired(Permission.ANALYSIS_RUN)),
+                   conn: psycopg.Connection = Depends(get_conn)):
+    """Analyse the store now (or as it stood at the end of a past day) and keep the result as a snapshot. The same data gives the same
+    snapshot. Small stores answer at once (201 new, 200 reused); large ones are queued for the job runner (202)."""
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        skus = conn.execute("SELECT count(*) AS n FROM products WHERE store_id = %s", (store,)).fetchone()["n"]
+    if skus > INLINE_MAX_SKUS:
+        job = enqueue(conn, principal.tenant_id, ANALYSIS_JOB, {"as_of": body.as_of.isoformat() if body.as_of else None}, user_id=principal.user_id,
+                      store_id=store, dedupe_key=f"analysis:{store}:{body.as_of or 'now'}")
+        return JSONResponse({"status": "queued", "job_id": job.job_id, "already_queued": not job.created}, status_code=202)
+    try:
+        result = run_analysis(conn, AnalysisContext(principal.tenant_id, store, principal.user_id, principal.request_id), as_of=body.as_of,
+                              now_fn=request.app.state.now_fn)
+    except AnalysisError as exc:
+        raise HTTPException(422, str(exc)) from None
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = current_run(conn, store, result.run_id)
+    return JSONResponse({"reused": not result.created, "run": {**run_summary(row), "summary": row["summary"], "quality": row["quality"]}},
+                        status_code=201 if result.created else 200)
+
+
+@router.get("/analysis/runs")
+def list_analysis_runs(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                       principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        rows = conn.execute(f"SELECT {RUN_COLUMNS} FROM analysis_runs WHERE store_id = %s ORDER BY as_of DESC, created_at DESC, id DESC LIMIT %s OFFSET %s",
+                            (store, limit, offset)).fetchall()
+    return [run_summary(r) for r in rows]
+
+
+@router.get("/analysis/runs/{run_id}")
+def analysis_run_detail(run_id: str, principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)),
+                        conn: psycopg.Connection = Depends(get_conn)):
+    """One snapshot with its headline numbers and data-quality score. `run_id` may be `latest`."""
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = _run_or_404(conn, store, run_id)
+        counts = {r["name"]: r["row_count"] for r in conn.execute("SELECT name, row_count FROM analysis_tables WHERE store_id = %s AND run_id = %s",
+                                                                   (store, row["id"])).fetchall()}
+    return {**run_summary(row), "summary": row["summary"], "quality": row["quality"], "tables": counts}
+
+
+@router.get("/analysis/runs/{run_id}/tables/{name}")
+def analysis_table(run_id: str, name: str, limit: int = Query(200, ge=1, le=1000), offset: int = Query(0, ge=0),
+                   principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    """A table of the engine's output, exactly as computed, one object per row (skus, categories, silent, order_lines, lots, markdowns, margins, counts, issues)."""
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = _run_or_404(conn, store, run_id)
+        table = read_table(conn, store, str(row["id"]), name)
+    if table is None:
+        raise HTTPException(404, f"no such table; choose one of {', '.join(ANALYSIS_TABLES)}")
+    columns = table["columns"]
+    return {"run_id": str(row["id"]), "name": name, "columns": columns, "total": len(table["rows"]), "limit": limit, "offset": offset,
+            "rows": [dict(zip(columns, r)) for r in table["rows"][offset:offset + limit]]}
+
+
+def _recommendation(r) -> dict:
+    return {"id": str(r["id"]), "run_id": str(r["run_id"]), "kind": r["kind"], "subject_key": r["subject_key"], "sku": r["sku"], "supplier_id": r["supplier_id"],
+            "title": r["title"], "detail": r["detail"], "priority": float(r["priority"])}
+
+
+@router.get("/planning/recommendations")
+def list_recommendations(kind: str | None = Query(None), run_id: str = Query(LATEST), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                         principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    """What the latest analysis suggests a person do, most important first within each kind. Add `run_id` to see an older snapshot's."""
+    if kind is not None and kind not in RECOMMENDATION_KINDS:
+        raise HTTPException(422, f"kind must be one of {', '.join(RECOMMENDATION_KINDS)}")
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        run = _run_or_404(conn, store, run_id)
+        rows = conn.execute("SELECT * FROM recommendations WHERE store_id = %s AND run_id = %s AND (%s::text IS NULL OR kind = %s) "
+                            "ORDER BY array_position(%s::text[], kind), priority DESC, subject_key LIMIT %s OFFSET %s",
+                            (store, run["id"], kind, kind, list(RECOMMENDATION_KINDS), limit, offset)).fetchall()
+        total = conn.execute("SELECT count(*) AS n FROM recommendations WHERE store_id = %s AND run_id = %s AND (%s::text IS NULL OR kind = %s)",
+                             (store, run["id"], kind, kind)).fetchone()["n"]
+    return {"run": {"id": str(run["id"]), "as_of": run["as_of"].isoformat()}, "total": total, "items": [_recommendation(r) for r in rows]}
+
+
+@router.get("/planning/recommendations/{recommendation_id}")
+def recommendation_detail(recommendation_id: uuid.UUID, principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)),
+                          conn: psycopg.Connection = Depends(get_conn)):
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        row = conn.execute("SELECT * FROM recommendations WHERE store_id = %s AND id = %s", (store, recommendation_id)).fetchone()
+    if row is None:
+        raise HTTPException(404, "no such recommendation")
+    return {**_recommendation(row), "payload": row["payload"]}
+
+
+def inventory_urgency(item: dict) -> tuple:
+    """Critical products first, then the least cover, products without a cover figure last, then by SKU."""
+    cover = item["days_cover"]
+    return (not item["critical"], cover is None, cover if cover is not None else 0, item["sku"])
+
+
+@router.get("/inventory/status")
+def inventory_status(status: str | None = Query(None), category: str | None = Query(None), critical: bool | None = Query(None),
+                     q: str | None = Query(None, max_length=100), limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge=0),
+                     principal: Principal = Depends(PermissionRequired(Permission.INVENTORY_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    """Stock and cover per product from the latest analysis: most urgent first. Costs, prices and margins are not part of this view."""
+    store = require_store(principal)
+    with tenant_tx(conn, principal.tenant_id, principal.user_id):
+        run = _run_or_404(conn, store, LATEST)
+        table = read_table(conn, store, str(run["id"]), "skus")
+    columns = table["columns"]
+    items = [dict(zip(columns, r)) for r in table["rows"]]
+    needle = q.lower() if q else None
+    items = [i for i in items if (status is None or i["status"] == status) and (category is None or i["category"] == category)
+             and (critical is None or bool(i["critical"]) == critical) and (needle is None or needle in i["sku"].lower() or needle in i["item_name"].lower())]
+    items.sort(key=inventory_urgency)
+    return {"run": {"id": str(run["id"]), "as_of": run["as_of"].isoformat()}, "total": len(items), "limit": limit, "offset": offset,
+            "items": [{k: i[k] for k in INVENTORY_COLUMNS} for i in items[offset:offset + limit]]}
