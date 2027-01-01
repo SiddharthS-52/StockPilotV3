@@ -29,6 +29,12 @@ EXPECTED = {
     ("POST", "/analysis/runs"): MANAGERS, ("GET", "/analysis/runs"): MANAGERS, ("GET", "/analysis/runs/{run_id}"): MANAGERS,
     ("GET", "/analysis/runs/{run_id}/tables/{name}"): MANAGERS, ("GET", "/planning/recommendations"): MANAGERS,
     ("GET", "/planning/recommendations/{recommendation_id}"): MANAGERS, ("GET", "/inventory/status"): ALL,
+    ("POST", "/workflow/purchase-orders"): MANAGERS, ("POST", "/workflow/purchase-orders/from-recommendations"): MANAGERS,
+    ("GET", "/workflow/items"): MANAGERS, ("GET", "/workflow/items/{item_id}"): MANAGERS, ("PATCH", "/workflow/items/{item_id}"): MANAGERS,
+    ("POST", "/workflow/items/{item_id}/submit"): MANAGERS, ("POST", "/workflow/items/{item_id}/withdraw"): MANAGERS,
+    ("POST", "/workflow/items/{item_id}/cancel"): MANAGERS, ("POST", "/workflow/items/{item_id}/approve"): MANAGERS,
+    ("POST", "/workflow/items/{item_id}/reject"): MANAGERS, ("POST", "/workflow/items/{item_id}/retry"): MANAGERS,
+    ("GET", "/workflow/policy"): MANAGERS, ("PUT", "/workflow/policy"): OWNER_ONLY,
     ("GET", "/jobs"): MANAGERS, ("GET", "/jobs/{job_id}"): MANAGERS, ("POST", "/jobs/{job_id}/retry"): MANAGERS,
 }
 AUTH_ONLY = {("GET", "/me"), ("POST", "/invitations/accept")}
@@ -51,8 +57,8 @@ def declared(route):
 
 
 def send(client, method, path, headers=None):
-    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY).replace("{job_id}", "999999999").replace("{run_id}", "latest").replace("{name}", "skus").replace("{recommendation_id}", DUMMY)
-    body = {"json": {}} if method in ("POST", "PATCH") else {}
+    url = path.replace("{membership_id}", DUMMY).replace("{batch_id}", DUMMY).replace("{job_id}", "999999999").replace("{item_id}", DUMMY).replace("{run_id}", "latest").replace("{name}", "skus").replace("{recommendation_id}", DUMMY)
+    body = {"json": {}} if method in ("POST", "PATCH", "PUT") else {}
     return client.request(method, url, headers=headers or {}, **body)
 
 

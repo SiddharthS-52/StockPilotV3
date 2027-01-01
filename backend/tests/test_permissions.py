@@ -17,7 +17,7 @@ def test_each_role_includes_everything_the_role_below_it_may_do():
 
 def test_the_owner_has_every_permission_and_only_the_owner_manages_the_team():
     assert MATRIX[Role.OWNER] == frozenset(Permission)
-    assert [p for p in Permission if can(Role.MANAGER, p) is False] == [Permission.TEAM_MANAGE]
+    assert {p for p in Permission if can(Role.MANAGER, p) is False} == {Permission.TEAM_MANAGE, Permission.WORKFLOW_POLICY}   # only the owner manages the team and the approval policy
 
 
 def test_staff_can_read_stock_scan_and_count_and_nothing_else():

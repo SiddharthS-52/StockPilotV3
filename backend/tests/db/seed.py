@@ -49,6 +49,10 @@ def seed_tenant(urls: dict, label: str) -> dict:
               tenant, store, run, Jsonb([]), Jsonb({}), Jsonb([]))
             q("INSERT INTO recommendations (tenant_id, store_id, run_id, kind, subject_key, title, priority, payload) VALUES (%s,%s,%s,'reorder','S1:MILK','Order milk',1,%s)",
               tenant, store, run, Jsonb({}))
+            item = q("INSERT INTO workflow_items (tenant_id, store_id, kind, title, payload, created_by) VALUES (%s,%s,'purchase_order','Order milk',%s,%s) RETURNING id",
+                     tenant, store, Jsonb({}), user).fetchone()["id"]
+            q("INSERT INTO workflow_events (tenant_id, store_id, item_id, action, to_state) VALUES (%s,%s,%s,'create','draft')", tenant, store, item)
+            q("INSERT INTO workflow_policies (tenant_id, store_id, weekly_budget) VALUES (%s,%s,1000)", tenant, store)
             inv = q("INSERT INTO invitations (tenant_id, email, role, token_hash, expires_at, created_by) VALUES (%s,%s,'staff',%s,now() + interval '7 days',%s) RETURNING id",
                     tenant, f"invitee-{label.lower()}@x.test", uuid.uuid4().hex, user).fetchone()["id"]
             q("INSERT INTO invitation_stores VALUES (%s,%s,%s)", tenant, inv, store)

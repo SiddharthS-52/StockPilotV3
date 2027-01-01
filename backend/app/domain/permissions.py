@@ -32,6 +32,7 @@ class Permission(str, Enum):
     JOBS_RETRY = "jobs:retry"
     ANALYSIS_RUN = "analysis:run"
     PLANNING_READ = "planning:read"
+    WORKFLOW_POLICY = "workflow:policy"
     INVOICES_POST = "invoices:post"
     ORDERS_PREPARE = "orders:prepare"
     ORDERS_PLACE = "orders:place"
@@ -52,7 +53,7 @@ MANAGER = STAFF | {
     Permission.COSTS_CHANGE, Permission.CATALOG_MANAGE, Permission.ENTRIES_REVERSE, Permission.AUDIT_READ,
     Permission.TEAM_READ,
 }
-OWNER = MANAGER | {Permission.TEAM_MANAGE}
+OWNER = MANAGER | {Permission.TEAM_MANAGE, Permission.WORKFLOW_POLICY}
 
 MATRIX: dict[Role, frozenset[Permission]] = {
     Role.STAFF: frozenset(STAFF), Role.MANAGER: frozenset(MANAGER), Role.OWNER: frozenset(OWNER)}

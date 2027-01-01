@@ -11,7 +11,7 @@ EXPECTED_TABLES = {
     "products", "suppliers", "supplier_items", "policies", "import_batches", "ledger_entries", "counts",
     "sales_complete_days", "inventory_lots", "lot_events", "value_events", "purchase_orders", "purchase_order_lines",
     "invoices", "invoice_lines", "quarantine_items", "markdown_labels", "invitations", "invitation_stores",
-    "analysis_runs", "analysis_tables", "recommendations"}
+    "analysis_runs", "analysis_tables", "recommendations", "workflow_items", "workflow_events", "workflow_policies"}
 
 
 def tables(conninfo: str) -> set[str]:
@@ -23,13 +23,16 @@ def test_the_migrations_create_every_table_and_record_the_version(database):
     names = tables(database[provision.OWNER])
     assert EXPECTED_TABLES <= names and names - EXPECTED_TABLES == {"alembic_version"}
     with psycopg.connect(database[provision.OWNER]) as c:
-        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0008"
+        assert c.execute("SELECT version_num FROM alembic_version").fetchone()[0] == "0009"
 
 
 def test_a_migration_is_reversible_and_repeatable(fresh_database):
     owner = fresh_database[provision.OWNER]
     migrate.upgrade(owner)
     assert EXPECTED_TABLES <= tables(owner)
+    migrate.downgrade(owner, "0008")                                       # the workflow migration alone
+    assert not {"workflow_items", "workflow_events", "workflow_policies"} & tables(owner) and "analysis_runs" in tables(owner)
+    migrate.upgrade(owner)
     migrate.downgrade(owner, "0007")                                       # the analysis migration alone
     assert not {"analysis_runs", "analysis_tables", "recommendations"} & tables(owner) and "jobs" in tables(owner)
     migrate.upgrade(owner)

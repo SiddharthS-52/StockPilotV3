@@ -9,6 +9,7 @@ import secrets
 import uuid
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 import psycopg
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
@@ -26,7 +27,10 @@ from ..persistence.job_handlers import ANALYSIS_RUN as ANALYSIS_JOB
 from ..persistence.jobs import drain, enqueue
 from ..persistence.migrate import head_revision
 from ..persistence.import_pipeline import RECEIPTS, SALES, IdempotencyConflict, ImportContext, run_import
+from ..domain.workflow import State as WorkflowState
 from ..persistence.storage import StorageError, safe_filename
+from ..persistence.workflow_store import (PolicyBlocked, WorkflowContext, WorkflowError, create_from_recommendations, create_purchase_order, get_item, get_policy,
+                                          list_items, set_policy, transition, update_draft)
 from ..services.analysis import TABLES as ANALYSIS_TABLES
 from .deps import (EMAIL, Authenticated, Identity, Principal, PermissionRequired, audit, get_conn, require_store)
 
@@ -573,3 +577,166 @@ def inventory_status(status: str | None = Query(None), category: str | None = Qu
     items.sort(key=inventory_urgency)
     return {"run": {"id": str(run["id"]), "as_of": run["as_of"].isoformat()}, "total": len(items), "limit": limit, "offset": offset,
             "items": [{k: i[k] for k in INVENTORY_COLUMNS} for i in items[offset:offset + limit]]}
+
+
+# ---------------------------------------------------------------- the approval workflow (plan step 3.2)
+
+class LineIn(BaseModel):
+    sku: str = Field(min_length=1, max_length=64)
+    units: Decimal = Field(gt=0, max_digits=12, decimal_places=3)
+    unit_cost: Decimal | None = Field(None, gt=0, max_digits=12, decimal_places=4)
+    case_pack: int | None = Field(None, ge=1, le=10000)
+
+
+class PurchaseOrderIn(BaseModel):
+    supplier_id: str = Field(min_length=1, max_length=64)
+    delivery_on: date
+    lines: list[LineIn] = Field(min_length=1, max_length=500)
+    notes: str = Field("", max_length=500)
+
+
+class FromRecommendationsIn(BaseModel):
+    recommendation_ids: list[uuid.UUID] = Field(min_length=1, max_length=200)
+
+
+class EditIn(BaseModel):
+    expected_version: int = Field(ge=1)
+    delivery_on: date | None = None
+    lines: list[LineIn] | None = Field(None, min_length=1, max_length=500)
+    notes: str | None = Field(None, max_length=500)
+
+
+class NoteIn(BaseModel):
+    note: str = Field("", max_length=500)
+
+
+class PolicyIn(BaseModel):
+    weekly_budget: Decimal | None = Field(None, ge=0, max_digits=14, decimal_places=2)
+    owner_approval_above: Decimal | None = Field(None, ge=0, max_digits=14, decimal_places=2)
+
+
+def _workflow(request: Request, principal: Principal) -> WorkflowContext:
+    return WorkflowContext(principal.tenant_id, require_store(principal), principal.user_id, principal.role, principal.request_id)
+
+
+def _workflow_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except PolicyBlocked as exc:
+        return JSONResponse({"detail": str(exc), "findings": exc.findings}, status_code=exc.status)
+    except WorkflowError as exc:
+        raise HTTPException(exc.status, str(exc)) from None
+
+
+def _line_dicts(lines: list[LineIn] | None):
+    return None if lines is None else [l.model_dump() for l in lines]
+
+
+@router.post("/workflow/purchase-orders")
+def create_order_draft(body: PurchaseOrderIn, request: Request, idempotency_key: str | None = Header(None, alias="Idempotency-Key"),
+                       principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)), conn: psycopg.Connection = Depends(get_conn)):
+    """A purchase order as a DRAFT: nothing is ordered until it is submitted, approved and placed. The same Idempotency-Key gives the same draft."""
+    if idempotency_key is not None and not IDEMPOTENCY_KEY.match(idempotency_key):
+        raise HTTPException(400, "Idempotency-Key must be 1-128 letters, digits or . _ : -")
+    result = _workflow_call(create_purchase_order, conn, _workflow(request, principal), supplier_id=body.supplier_id, delivery_on=body.delivery_on,
+                            lines=_line_dicts(body.lines), notes=body.notes, idempotency_key=idempotency_key, now_fn=request.app.state.now_fn)
+    if isinstance(result, JSONResponse):
+        return result
+    item, created = result
+    return JSONResponse({"item": item, "replayed": not created}, status_code=201 if created else 200)
+
+
+@router.post("/workflow/purchase-orders/from-recommendations")
+def drafts_from_recommendations(body: FromRecommendationsIn, request: Request, principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)),
+                                conn: psycopg.Connection = Depends(get_conn)):
+    """One draft per supplier from the chosen reorder recommendations. Advice already in an open order is skipped and reported, not duplicated."""
+    result = _workflow_call(create_from_recommendations, conn, _workflow(request, principal), [str(i) for i in body.recommendation_ids], now_fn=request.app.state.now_fn)
+    return result if isinstance(result, JSONResponse) else JSONResponse(result, status_code=201 if result["created"] else 200)
+
+
+@router.get("/workflow/items")
+def list_workflow_items(request: Request, state: str | None = Query(None), kind: str | None = Query(None), limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0),
+                        principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    if state is not None and state not in [s.value for s in WorkflowState]:
+        raise HTTPException(422, f"state must be one of {', '.join(s.value for s in WorkflowState)}")
+    return _workflow_call(list_items, conn, _workflow(request, principal), state=state, kind=kind, limit=limit, offset=offset)
+
+
+@router.get("/workflow/items/{item_id}")
+def workflow_item(item_id: uuid.UUID, request: Request, principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)),
+                  conn: psycopg.Connection = Depends(get_conn)):
+    """One item with its full history: who did what, when, and what it looked like before and after."""
+    return _workflow_call(get_item, conn, _workflow(request, principal), item_id)
+
+
+@router.patch("/workflow/items/{item_id}")
+def edit_workflow_item(item_id: uuid.UUID, body: EditIn, request: Request, principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)),
+                       conn: psycopg.Connection = Depends(get_conn)):
+    """Change a DRAFT (delivery date, lines, notes). Say which version you saw: a stale edit is refused."""
+    item = _workflow_call(update_draft, conn, _workflow(request, principal), item_id, expected_version=body.expected_version, delivery_on=body.delivery_on,
+                          lines=_line_dicts(body.lines), notes=body.notes, now_fn=request.app.state.now_fn)
+    return item if isinstance(item, JSONResponse) else {"item": item}
+
+
+def _act(action: str, item_id, body: NoteIn, request: Request, principal: Principal, conn):
+    result = _workflow_call(transition, conn, _workflow(request, principal), item_id, action, note=body.note, now_fn=request.app.state.now_fn)
+    if isinstance(result, JSONResponse):
+        return result
+    item, replayed = result
+    return {"item": item, "replayed": replayed}
+
+
+@router.post("/workflow/items/{item_id}/submit")
+def submit_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)),
+                conn: psycopg.Connection = Depends(get_conn)):
+    """Send a draft for approval. It must pass the policy checks (422 with the findings if not)."""
+    return _act("submit", item_id, body, request, principal, conn)
+
+
+@router.post("/workflow/items/{item_id}/withdraw")
+def withdraw_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)),
+                  conn: psycopg.Connection = Depends(get_conn)):
+    """Take a submitted item back to draft to change it."""
+    return _act("withdraw", item_id, body, request, principal, conn)
+
+
+@router.post("/workflow/items/{item_id}/cancel")
+def cancel_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PREPARE)),
+                conn: psycopg.Connection = Depends(get_conn)):
+    return _act("cancel", item_id, body, request, principal, conn)
+
+
+@router.post("/workflow/items/{item_id}/approve")
+def approve_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PLACE)),
+                 conn: psycopg.Connection = Depends(get_conn)):
+    """Approve AND place the order, once. Approving again returns the same result (`replayed`) and places nothing more."""
+    return _act("approve", item_id, body, request, principal, conn)
+
+
+@router.post("/workflow/items/{item_id}/reject")
+def reject_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PLACE)),
+                conn: psycopg.Connection = Depends(get_conn)):
+    """Reject a submitted item. A reason is required."""
+    return _act("reject", item_id, body, request, principal, conn)
+
+
+@router.post("/workflow/items/{item_id}/retry")
+def retry_item(item_id: uuid.UUID, request: Request, body: NoteIn = NoteIn(), principal: Principal = Depends(PermissionRequired(Permission.ORDERS_PLACE)),
+               conn: psycopg.Connection = Depends(get_conn)):
+    """Try placing an approved order again after a failure (no second approval needed)."""
+    return _act("retry", item_id, body, request, principal, conn)
+
+
+@router.get("/workflow/policy")
+def workflow_policy(request: Request, principal: Principal = Depends(PermissionRequired(Permission.PLANNING_READ)), conn: psycopg.Connection = Depends(get_conn)):
+    ctx = _workflow(request, principal)
+    with tenant_tx(conn, ctx.tenant_id, ctx.user_id):
+        return get_policy(conn, ctx)
+
+
+@router.put("/workflow/policy")
+def put_workflow_policy(body: PolicyIn, request: Request, principal: Principal = Depends(PermissionRequired(Permission.WORKFLOW_POLICY)),
+                        conn: psycopg.Connection = Depends(get_conn)):
+    """The owner sets the weekly purchase budget and the order size above which only the owner may approve. Empty means no limit."""
+    result = _workflow_call(set_policy, conn, _workflow(request, principal), weekly_budget=body.weekly_budget, owner_approval_above=body.owner_approval_above)
+    return result

@@ -181,7 +181,7 @@ def test_the_restored_database_takes_new_work_as_production_does(source, dump, p
 
 def test_the_manifest_describes_every_table_and_the_structure_and_holds_no_secret(source, dump):
     path, manifest = dump
-    assert manifest == read_manifest(path) and manifest["format"] == "stockpilot-backup/1" and manifest["schema_version"] == "0008"
+    assert manifest == read_manifest(path) and manifest["format"] == "stockpilot-backup/1" and manifest["schema_version"] == "0009"
     assert {"ledger_entries", "jobs", "import_batches", "alembic_version"} <= set(manifest["tables"])
     assert manifest["tables"]["ledger_entries"]["rows"] > 10_000 and manifest["dump_sha256"] and manifest["server_version"] >= 160000
     assert set(manifest["structure"]) == set(backup.STRUCTURE_QUERIES) and all(manifest["structure"][k] for k in ("columns", "constraints", "policies", "triggers", "functions"))
