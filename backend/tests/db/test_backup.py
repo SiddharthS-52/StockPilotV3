@@ -421,3 +421,10 @@ def test_a_pg_dump_newer_than_the_server_is_refused_with_the_reason(source, pg_b
 
 def test_the_tool_version_is_read_from_its_own_output(pg_bin):
     assert backup.tool_major(find_tool("pg_dump", pg_bin)) == backup.tool_major(find_tool("pg_restore", pg_bin)) >= 16
+
+
+@pytest.mark.parametrize("text,major", [("pg_dump (PostgreSQL) 16.15\n", 16), ("pg_dump (PostgreSQL) 16.13 (Ubuntu 16.13-1.pgdg24.04+1)\n", 16),
+                                        ("pg_restore (PostgreSQL) 18.6", 18), ("pg_dump (PostgreSQL) 17beta2", 17), ("pg_dump (PostgreSQL) 9.6.24", 9),
+                                        ("something else", None), ("", None)])
+def test_the_client_version_is_read_from_every_known_form_of_its_output(text, major):
+    assert backup.parse_major(text) == major

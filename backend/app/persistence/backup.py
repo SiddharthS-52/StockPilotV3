@@ -62,13 +62,19 @@ def find_tool(name: str, bin_dir: str | os.PathLike | None = None) -> str:
     return found
 
 
-def tool_major(path: str) -> int:
-    """Major version of a PostgreSQL client tool (`pg_dump (PostgreSQL) 16.15` -> 16)."""
+def parse_major(version_output: str) -> int | None:
+    """`pg_dump (PostgreSQL) 16.15`, `pg_dump (PostgreSQL) 16.13 (Ubuntu 16.13-1.pgdg24.04+1)`, `... 18beta1` -> the major number."""
     import re
-    found = re.search(r"(\d+)(?:\.\d+)*", subprocess.run([path, "--version"], capture_output=True, text=True).stdout.split(")")[-1])
-    if not found:
+    found = re.search(r"\(PostgreSQL\)\s+(\d+)", version_output)
+    return int(found.group(1)) if found else None
+
+
+def tool_major(path: str) -> int:
+    """Major version of a PostgreSQL client tool."""
+    major = parse_major(subprocess.run([path, "--version"], capture_output=True, text=True).stdout)
+    if major is None:
         raise BackupError(f"cannot tell the version of {path}")
-    return int(found.group(1))
+    return major
 
 
 def _libpq(conninfo: str, dbname: str | None = None) -> tuple[list[str], dict]:
